@@ -4,12 +4,14 @@ import {
   BASIC_PROPS,
   EXPORT_FORMATS,
   PRESETS,
+  PROP_REGISTRY,
   WAVY,
   addPoint,
   flip,
   generate,
   segments,
   toWaapi,
+  yAt,
   type Curve,
   type Format,
   type Prop,
@@ -103,7 +105,8 @@ export default function EasingStudio() {
   const [committed, setCommitted] = useState<Curve>(WAVY);
   const [activePreset, setActivePreset] = useState<string | null>("Wavy");
   const [format, setFormat] = useState<Format>("linear");
-  const [demoView, setDemoView] = useState<"preview" | "code">("preview");
+  const [demoView, setDemoView] = useState<"preview" | "scroll" | "code">("preview");
+  const [scrollProgress, setScrollProgress] = useState(0);
   const [name, setName] = useState("wavy");
   const [prop, setProp] = useState<Prop>("translateX");
   const [duration, setDuration] = useState(700);
@@ -113,6 +116,7 @@ export default function EasingStudio() {
   const [liveStatus, setLiveStatus] = useState("");
 
   const boxRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const nameId = useId();
   const durationId = useId();
   const toleranceId = useId();
@@ -171,6 +175,22 @@ export default function EasingStudio() {
     window.setTimeout(() => setCopied(false), 1400);
   };
 
+  const handleAutoScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollHeight - el.clientHeight;
+    if (maxScroll <= 0) return;
+    const target = scrollProgress > 0.85 ? 0 : maxScroll;
+    el.scrollTo({ top: target, behavior: "smooth" });
+  };
+
+  const scrollEasedY = useMemo(() => yAt(committed, scrollProgress), [committed, scrollProgress]);
+  const activePropSpec = PROP_REGISTRY[prop];
+  const scrollStyle = useMemo(
+    () => ({ [activePropSpec.cssProp]: activePropSpec.formatCss(scrollEasedY) }),
+    [activePropSpec, scrollEasedY],
+  );
+
   const activeFormat = EXPORT_FORMATS.find((t) => t.id === format) ?? EXPORT_FORMATS[0];
   const countLabel = `${count} ${activeFormat.unit}`;
   const headerBadge = activePreset ?? (name.trim() || "custom");
@@ -216,6 +236,19 @@ export default function EasingStudio() {
                   <button
                     type="button"
                     role="tab"
+                    aria-selected={demoView === "scroll"}
+                    onClick={() => setDemoView("scroll")}
+                    className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500 ${
+                      demoView === "scroll"
+                        ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-100"
+                        : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                    }`}
+                  >
+                    Scroll
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
                     aria-selected={demoView === "code"}
                     onClick={() => setDemoView("code")}
                     className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500 ${
@@ -237,6 +270,18 @@ export default function EasingStudio() {
                   >
                     <ReplayIcon />
                     <span>Replay</span>
+                  </button>
+                ) : null}
+
+                {demoView === "scroll" ? (
+                  <button
+                    type="button"
+                    onClick={handleAutoScroll}
+                    className={iconBtn}
+                    title="Scroll through track"
+                  >
+                    <ReplayIcon />
+                    <span>{scrollProgress > 0.85 ? "Top" : "Scroll"}</span>
                   </button>
                 ) : null}
 
@@ -514,6 +559,79 @@ export default function EasingStudio() {
                     </span>
                   </div>
                 ) : null}
+              </div>
+            ) : demoView === "scroll" ? (
+              <div
+                ref={scrollContainerRef}
+                aria-label="Scroll-driven easing preview"
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  const max = el.scrollHeight - el.clientHeight;
+                  setScrollProgress(max > 0 ? Math.min(1, Math.max(0, el.scrollTop / max)) : 0);
+                }}
+                className="studio-stage-grid relative min-h-0 flex-1 overflow-y-auto bg-zinc-50/70 text-zinc-400/75 dark:bg-zinc-950/70 dark:text-zinc-600/50"
+              >
+                <div className="relative h-[320%]">
+                  <div className="sticky top-0 flex h-[360px] flex-col items-center justify-between p-6 lg:h-[calc(100dvh-160px)]">
+                    <div className="flex w-full max-w-md items-center justify-between gap-3 rounded-lg border border-zinc-200/90 bg-white/90 px-3 py-2 font-mono text-[11px] tabular-nums text-zinc-600 backdrop-blur-xs dark:border-zinc-800 dark:bg-zinc-900/90 dark:text-zinc-300">
+                      <span>scroll t = {scrollProgress.toFixed(2)}</span>
+                      <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+                        <div
+                          className="h-full rounded-full bg-pink-600 dark:bg-pink-500"
+                          style={{ width: `${Math.min(100, Math.max(0, scrollEasedY * 100))}%` }}
+                        />
+                      </div>
+                      <span>y(t) = {scrollEasedY.toFixed(2)}</span>
+                    </div>
+
+                    <div className="flex flex-1 items-center justify-center">
+                      {prop === "textRise" ? (
+                        <div className="overflow-hidden border-b border-dashed border-pink-500/60 px-4 py-2">
+                          <div
+                            style={scrollStyle}
+                            className="text-3xl font-semibold tracking-tight text-zinc-900 sm:text-4xl dark:text-zinc-100"
+                          >
+                            Easing Studio
+                          </div>
+                        </div>
+                      ) : prop === "textTracking" ? (
+                        <div
+                          style={scrollStyle}
+                          className="font-mono text-3xl font-semibold uppercase text-pink-600 dark:text-pink-400"
+                        >
+                          MOTION
+                        </div>
+                      ) : prop === "clipMask" ? (
+                        <div className="relative flex h-36 w-72 items-center justify-center">
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-0 rounded-2xl border border-dashed border-zinc-300 bg-white/40 dark:border-zinc-700 dark:bg-zinc-900/40"
+                          />
+                          <div
+                            style={scrollStyle}
+                            className="flex h-full w-full flex-col justify-between rounded-2xl bg-pink-600 p-5 text-white shadow-md dark:bg-pink-500 dark:text-zinc-950"
+                          >
+                            <span className="font-mono text-[11px] uppercase tracking-widest opacity-80">
+                              scroll mask
+                            </span>
+                            <span className="text-xl font-semibold tracking-tight">Curtain Reveal</span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          style={scrollStyle}
+                          className="flex size-24 items-center justify-center rounded-2xl bg-pink-600 font-mono text-sm font-semibold text-white shadow-md shadow-pink-600/20 dark:bg-pink-500 dark:text-zinc-950 dark:shadow-pink-500/20"
+                        >
+                          {activePropSpec.label}
+                        </div>
+                      )}
+                    </div>
+
+                    <p className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Scroll inside this stage to scrub the easing curve (0% → 100%)
+                    </p>
+                  </div>
+                </div>
               </div>
             ) : (
               <div className="flex min-h-0 flex-1 flex-col bg-zinc-50/70 p-4 dark:bg-zinc-950/70">
