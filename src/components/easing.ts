@@ -1,3 +1,10 @@
+import {
+  generateFxAnimeJs,
+  generateFxGsap,
+  generateFxMotion,
+} from "./fxCode";
+import type { FxProp } from "./FxDemos";
+
 export type V = { x: number; y: number };
 export type Anchor = V & { i?: V; o?: V }; // i = in-handle, o = out-handle (absolute coords)
 export type Curve = Anchor[];
@@ -14,7 +21,14 @@ export type Prop =
   | "clipMask"
   | "textRise"
   | "textTracking"
-  | "flipY";
+  | "flipY"
+  | "splitText"
+  | "scrambleText"
+  | "morphSvg"
+  | "drawSvg"
+  | "motionPath";
+
+export type PropCategory = "basic" | "fx";
 
 export type Format = "linear" | "keyframes" | "tw4" | "tw3" | "motion" | "gsap" | "animejs" | "ae" | "premiere";
 export type GenOptions = { name: string; prop: Prop; duration: number; tolerance: number };
@@ -25,11 +39,15 @@ export type CssProp =
   | "borderRadius"
   | "filter"
   | "clipPath"
-  | "letterSpacing";
+  | "letterSpacing"
+  | "strokeDashoffset"
+  | "offsetDistance"
+  | "d";
 
 export type PropSpec = {
   id: Prop;
   label: string;
+  category: PropCategory;
   cssProp: CssProp;
   formatCss: (y: number) => string;
   cssExtra?: string[];
@@ -64,6 +82,8 @@ const cssDeclName = (cssProp: CssProp) => {
   if (cssProp === "borderRadius") return "border-radius";
   if (cssProp === "clipPath") return "clip-path";
   if (cssProp === "letterSpacing") return "letter-spacing";
+  if (cssProp === "strokeDashoffset") return "stroke-dashoffset";
+  if (cssProp === "offsetDistance") return "offset-distance";
   return cssProp;
 };
 
@@ -145,6 +165,7 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
   translateX: {
     id: "translateX",
     label: "Translate X",
+    category: "basic",
     cssProp: "transform",
     formatCss: (y) => `translateX(${+(y * 240).toFixed(1)}px)`,
     aeGroup: "Transform\tPosition",
@@ -160,6 +181,7 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
   translateY: {
     id: "translateY",
     label: "Translate Y",
+    category: "basic",
     cssProp: "transform",
     formatCss: (y) => `translateY(${+(y * 140).toFixed(1)}px)`,
     aeGroup: "Transform\tPosition",
@@ -175,6 +197,7 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
   scale: {
     id: "scale",
     label: "Scale",
+    category: "basic",
     cssProp: "transform",
     formatCss: (y) => `scale(${f(1 + y * 0.6)})`,
     aeGroup: "Transform\tScale",
@@ -193,6 +216,7 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
   rotate: {
     id: "rotate",
     label: "Rotate",
+    category: "basic",
     cssProp: "transform",
     formatCss: (y) => `rotate(${f(y * 90)}deg)`,
     aeGroup: "Transform\tRotation",
@@ -208,6 +232,7 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
   opacity: {
     id: "opacity",
     label: "Opacity",
+    category: "basic",
     cssProp: "opacity",
     formatCss: (y) => f(clamp(y, 0, 1)),
     aeGroup: "Transform\tOpacity",
@@ -223,6 +248,7 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
   borderRadius: {
     id: "borderRadius",
     label: "Radius",
+    category: "basic",
     cssProp: "borderRadius",
     formatCss: (y) => `${+(Math.max(0, y) * 48).toFixed(1)}px`,
     aeGroup: "Effects\tRound Corners\tRadius",
@@ -238,6 +264,7 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
   skewX: {
     id: "skewX",
     label: "Skew X",
+    category: "basic",
     cssProp: "transform",
     formatCss: (y) => `skewX(${f(y * 24)}deg)`,
     aeGroup: "Effects\tTransform\tSkew",
@@ -253,6 +280,7 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
   blur: {
     id: "blur",
     label: "Blur",
+    category: "basic",
     cssProp: "filter",
     formatCss: (y) => `blur(${+(Math.max(0, y) * 12).toFixed(2)}px)`,
     aeGroup: "Effects\tGaussian Blur\tBlurriness",
@@ -268,6 +296,7 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
   clipMask: {
     id: "clipMask",
     label: "Mask",
+    category: "basic",
     cssProp: "clipPath",
     formatCss: (y) => `inset(0% ${+clamp((1 - y) * 100, 0, 100).toFixed(1)}% 0% 0% round 16px)`,
     aeGroup: "Effects\tLinear Wipe\tTransition Completion",
@@ -283,6 +312,7 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
   textRise: {
     id: "textRise",
     label: "Text Mask",
+    category: "basic",
     cssProp: "transform",
     formatCss: (y) => `translateY(${+((1 - y) * 110).toFixed(1)}%)`,
     aeGroup: "Transform\tPosition",
@@ -298,6 +328,7 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
   textTracking: {
     id: "textTracking",
     label: "Tracking",
+    category: "basic",
     cssProp: "letterSpacing",
     formatCss: (y) => `${+((1 - y) * 0.34 - 0.02).toFixed(3)}em`,
     aeGroup: "Text\tAnimator 1\tTracking Amount",
@@ -313,6 +344,7 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
   flipY: {
     id: "flipY",
     label: "3D Flip",
+    category: "basic",
     cssProp: "transform",
     formatCss: (y) => `perspective(600px) rotateY(${f(y * 180)}deg)`,
     aeGroup: "Transform\tY Rotation",
@@ -325,9 +357,103 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
     motionKey: "rotateY",
     motionValue: (y) => +(y * 180).toFixed(2),
   },
+  splitText: {
+    id: "splitText",
+    label: "Split Text",
+    category: "fx",
+    cssProp: "transform",
+    formatCss: (y) => `translateY(${+((1 - y) * 115).toFixed(1)}%)`,
+    cssExtra: ["display: inline-block;", "animation-delay: calc(var(--i, 0) * 30ms);"],
+    aeGroup: "Text\tAnimator 1\tPosition",
+    aeColumns: ["Frame", "X pixels", "Y pixels"],
+    aeRow: (y) => ["0", f2((1 - y) * 80)],
+    premiereName: "Split Text Y",
+    premiereValue: (y) => +((1 - y) * 80).toFixed(2),
+    gsapTarget: "yPercent: 0, stagger: 0.03 /* SplitText chars */",
+    animeTarget: 'translateY: ["115%", "0%"], delay: (_, i) => i * 28',
+    motionKey: "y",
+    motionValue: (y) => `${+((1 - y) * 115).toFixed(1)}%`,
+  },
+  scrambleText: {
+    id: "scrambleText",
+    label: "Scramble Text",
+    category: "fx",
+    cssProp: "opacity",
+    formatCss: (y) => f(clamp(y, 0, 1)),
+    cssExtra: ["/* Sample getComputedStyle(el).opacity as scramble progress (0..1) */"],
+    aeGroup: "Text\tAnimator 1\tCharacter Offset",
+    aeColumns: ["Frame", "value"],
+    aeRow: (y) => [f2((1 - clamp(y, 0, 1)) * 26)],
+    premiereName: "Scramble Progress",
+    premiereValue: (y) => +(clamp(y, 0, 1) * 100).toFixed(2),
+    gsapTarget: 'scrambleText: { text: "EASING STUDIO", chars: "upperCase" }',
+    animeTarget: 'innerHTML: [0, 100] /* scramble progress */',
+    motionKey: "opacity",
+    motionValue: (y) => +clamp(y, 0, 1).toFixed(3),
+  },
+  morphSvg: {
+    id: "morphSvg",
+    label: "Morph SVG",
+    category: "fx",
+    cssProp: "d",
+    formatCss: (y) =>
+      y < 0.5
+        ? 'path("M 110 32 L 123 79 L 165 55 L 141 97 L 188 110 L 141 123 L 165 165 L 123 141 L 110 188 L 97 141 L 55 165 L 79 123 L 32 110 L 79 97 L 55 55 L 97 79 Z")'
+        : 'path("M 110 42 C 148 42 178 72 178 110 C 178 148 148 178 110 178 C 72 178 42 148 42 110 C 42 72 72 42 110 42 Z")',
+    cssExtra: ["/* Apply to SVG <path> element with matching command count */"],
+    aeGroup: "Contents\tShape 1\tPath Morph",
+    aeColumns: ["Frame", "percent"],
+    aeRow: (y) => [f2(y * 100)],
+    premiereName: "Morph Progress",
+    premiereValue: (y) => +(y * 100).toFixed(2),
+    gsapTarget: 'morphSVG: "#target-shape"',
+    animeTarget: 'd: "#target-shape" /* SVG morph */',
+    motionKey: "d",
+    motionValue: (y) =>
+      y < 0.5
+        ? "M 110 32 L 123 79 L 165 55 L 141 97 L 188 110 L 141 123 L 165 165 L 123 141 L 110 188 L 97 141 L 55 165 L 79 123 L 32 110 L 79 97 L 55 55 L 97 79 Z"
+        : "M 110 42 C 148 42 178 72 178 110 C 178 148 148 178 110 178 C 72 178 42 148 42 110 C 42 72 72 42 110 42 Z",
+  },
+  drawSvg: {
+    id: "drawSvg",
+    label: "Draw SVG",
+    category: "fx",
+    cssProp: "strokeDashoffset",
+    formatCss: (y) => f(100 - clamp(y, 0, 1) * 100),
+    cssExtra: ["/* Set pathLength='100' on the <path> */", "stroke-dasharray: 100;"],
+    aeGroup: "Contents\tTrim Paths 1\tEnd",
+    aeColumns: ["Frame", "percent"],
+    aeRow: (y) => [f2(clamp(y, 0, 1) * 100)],
+    premiereName: "Stroke End",
+    premiereValue: (y) => +(clamp(y, 0, 1) * 100).toFixed(2),
+    gsapTarget: 'drawSVG: "0% 100%"',
+    animeTarget: "strokeDashoffset: [100, 0]",
+    motionKey: "pathLength",
+    motionValue: (y) => +clamp(y, 0, 1).toFixed(3),
+  },
+  motionPath: {
+    id: "motionPath",
+    label: "Motion Path",
+    category: "fx",
+    cssProp: "offsetDistance",
+    formatCss: (y) => `${+clamp(y * 100, 0, 100).toFixed(1)}%`,
+    cssExtra: [
+      'offset-path: path("M 28 122 C 108 14, 232 170, 312 58");',
+      "offset-rotate: auto;",
+    ],
+    aeGroup: "Transform\tPosition",
+    aeColumns: ["Frame", "percent"],
+    aeRow: (y) => [f2(y * 100)],
+    premiereName: "Path Progress",
+    premiereValue: (y) => +(y * 100).toFixed(2),
+    gsapTarget: 'motionPath: { path: "#motion-track", autoRotate: true }',
+    animeTarget: 'offsetDistance: ["0%", "100%"]',
+    motionKey: "offsetDistance",
+    motionValue: (y) => `${+clamp(y * 100, 0, 100).toFixed(1)}%`,
+  },
 };
 
-export const BASIC_PROPS: PropSpec[] = [
+export const PROP_LIST: PropSpec[] = [
   PROP_REGISTRY.translateX,
   PROP_REGISTRY.translateY,
   PROP_REGISTRY.scale,
@@ -340,8 +466,15 @@ export const BASIC_PROPS: PropSpec[] = [
   PROP_REGISTRY.textRise,
   PROP_REGISTRY.textTracking,
   PROP_REGISTRY.flipY,
+  PROP_REGISTRY.splitText,
+  PROP_REGISTRY.scrambleText,
+  PROP_REGISTRY.morphSvg,
+  PROP_REGISTRY.drawSvg,
+  PROP_REGISTRY.motionPath,
 ];
 
+export const BASIC_PROPS: PropSpec[] = PROP_LIST.filter((p) => p.category === "basic");
+export const FX_PROPS: PropSpec[] = PROP_LIST.filter((p) => p.category === "fx");
 
 export const EXPORT_FORMATS: ExportFormatSpec[] = [
   { id: "linear", label: "linear()", unit: "stops" },
@@ -550,6 +683,9 @@ export function generate(c: Curve, o: GenOptions, format: Format): { code: strin
   const d = `${o.duration}ms`;
 
   if (format === "motion") {
+    if (spec.category === "fx") {
+      return generateFxMotion(spec.id as FxProp, c, o);
+    }
     const sec = f(o.duration / 1000);
     const fmtVal = (val: number | string) => (typeof val === "string" ? JSON.stringify(val) : String(val));
     const segs = segments(c);
@@ -603,6 +739,9 @@ export function generate(c: Curve, o: GenOptions, format: Format): { code: strin
   }
 
   if (format === "gsap") {
+    if (spec.category === "fx") {
+      return generateFxGsap(spec.id as FxProp, c, o, n);
+    }
     const segs = segments(c);
     const svgPath =
       `M${f(c[0].x)},${f(c[0].y)} ` +
@@ -627,6 +766,9 @@ export function generate(c: Curve, o: GenOptions, format: Format): { code: strin
   }
 
   if (format === "animejs") {
+    if (spec.category === "fx") {
+      return generateFxAnimeJs(spec.id as FxProp, c, o, n);
+    }
     if (c.length === 2) {
       const [, b, cc] = segments(c)[0];
       const easeExpr = `cubicBezier(${f(b.x)}, ${f(b.y)}, ${f(cc.x)}, ${f(cc.y)})`;

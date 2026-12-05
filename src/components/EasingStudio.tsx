@@ -3,6 +3,7 @@ import { CurveEditor } from "./CurveEditor";
 import {
   BASIC_PROPS,
   EXPORT_FORMATS,
+  FX_PROPS,
   PRESETS,
   PROP_REGISTRY,
   WAVY,
@@ -15,7 +16,9 @@ import {
   type Curve,
   type Format,
   type Prop,
+  type PropCategory,
 } from "./easing";
+import { FxDemo, type FxProp } from "./FxDemos";
 import { parseImportedCurve } from "./importers";
 import { deleteSavedGraph, loadSavedGraphs, saveGraph, type SavedGraph } from "./storage";
 
@@ -191,7 +194,9 @@ export default function EasingStudio() {
   const [demoView, setDemoView] = useState<"preview" | "scroll" | "code">("preview");
   const [scrollProgress, setScrollProgress] = useState(0);
   const [name, setName] = useState("wavy");
+  const [propCategory, setPropCategory] = useState<PropCategory>("basic");
   const [prop, setProp] = useState<Prop>("translateX");
+  const [fxProgress, setFxProgress] = useState({ t: 0, y: 0 });
   const [duration, setDuration] = useState(700);
   const [tolerance, setTolerance] = useState(0.003);
   const [copied, setCopied] = useState(false);
@@ -221,8 +226,39 @@ export default function EasingStudio() {
   // Preview animation: replays on curve commit, setting change, or manual replay.
   useEffect(() => {
     if (demoView !== "preview") return;
+    const isFx = PROP_REGISTRY[prop].category === "fx";
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reducedMotion && replayTick === 0) return;
+    if (reducedMotion && replayTick === 0) {
+      if (isFx) setFxProgress({ t: 1, y: yAt(committed, 1) });
+      return;
+    }
+
+    if (isFx) {
+      let rafId = 0;
+      let holdTimer: number | undefined;
+      let startTs = 0;
+
+      const startCycle = () => {
+        startTs = 0;
+        const tick = (now: number) => {
+          if (!startTs) startTs = now;
+          const t = Math.min(1, (now - startTs) / duration);
+          setFxProgress({ t, y: yAt(committed, t) });
+          if (t < 1) {
+            rafId = window.requestAnimationFrame(tick);
+          } else if (!reducedMotion) {
+            holdTimer = window.setTimeout(startCycle, 700);
+          }
+        };
+        rafId = window.requestAnimationFrame(tick);
+      };
+
+      holdTimer = window.setTimeout(startCycle, replayTick > 0 ? 0 : 120);
+      return () => {
+        window.cancelAnimationFrame(rafId);
+        window.clearTimeout(holdTimer);
+      };
+    }
 
     let anim: Animation | undefined;
     let timer: number | undefined;
@@ -722,6 +758,14 @@ export default function EasingStudio() {
                     </span>
                   </div>
                 ) : null}
+                {activePropSpec.category === "fx" ? (
+                  <FxDemo
+                    prop={prop as FxProp}
+                    curve={committed}
+                    t={fxProgress.t}
+                    y={fxProgress.y}
+                  />
+                ) : null}
               </div>
             ) : demoView === "scroll" ? (
               <div
@@ -748,7 +792,14 @@ export default function EasingStudio() {
                     </div>
 
                     <div className="flex flex-1 items-center justify-center">
-                      {prop === "textRise" ? (
+                      {activePropSpec.category === "fx" ? (
+                        <FxDemo
+                          prop={prop as FxProp}
+                          curve={committed}
+                          t={scrollProgress}
+                          y={scrollEasedY}
+                        />
+                      ) : prop === "textRise" ? (
                         <div className="overflow-hidden border-b border-dashed border-pink-500/60 px-4 py-2">
                           <div
                             style={scrollStyle}
@@ -1059,16 +1110,59 @@ export default function EasingStudio() {
               </header>
 
               <div className="space-y-3 p-4">
+                {/* Animated properties grouped by Basic (12) and Text & SVG (5) */}
                 <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
                     <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
                       Property
                     </span>
+                    <div
+                      className="inline-flex rounded-md border border-zinc-200 bg-zinc-100/80 p-0.5 dark:border-zinc-800 dark:bg-zinc-950"
+                      role="tablist"
+                      aria-label="Property category"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={propCategory === "basic"}
+                        onClick={() => {
+                          setPropCategory("basic");
+                          if (PROP_REGISTRY[prop].category !== "basic") setProp("translateX");
+                        }}
+                        className={`cursor-pointer rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                          propCategory === "basic"
+                            ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-100"
+                            : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                        }`}
+                      >
+                        Basic ({BASIC_PROPS.length})
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={propCategory === "fx"}
+                        onClick={() => {
+                          setPropCategory("fx");
+                          if (PROP_REGISTRY[prop].category !== "fx") setProp("splitText");
+                        }}
+                        className={`cursor-pointer rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                          propCategory === "fx"
+                            ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-100"
+                            : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                        }`}
+                      >
+                        Text &amp; SVG ({FX_PROPS.length})
+                      </button>
+                    </div>
+                  </div>
                   <div
-                    className="grid grid-cols-4 gap-1 rounded-lg border border-zinc-200 bg-zinc-100/80 p-1 dark:border-zinc-800 dark:bg-zinc-950"
+                    className={`grid gap-1 rounded-lg border border-zinc-200 bg-zinc-100/80 p-1 dark:border-zinc-800 dark:bg-zinc-950 ${
+                      propCategory === "basic" ? "grid-cols-4" : "grid-cols-3"
+                    }`}
                     role="group"
                     aria-label="Animated property"
                   >
-                    {BASIC_PROPS.map((opt) => {
+                    {(propCategory === "basic" ? BASIC_PROPS : FX_PROPS).map((opt) => {
                       const active = prop === opt.id;
                       return (
                         <button
