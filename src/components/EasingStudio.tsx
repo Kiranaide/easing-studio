@@ -19,6 +19,7 @@ import {
   type PropCategory,
 } from "./easing";
 import { FxDemo, type FxProp } from "./FxDemos";
+import { GraphTour, hasSeenTour, markTourSeen } from "./GraphTour";
 import { parseImportedCurve } from "./importers";
 import { deleteSavedGraph, loadSavedGraphs, saveGraph, type SavedGraph } from "./storage";
 
@@ -181,6 +182,21 @@ function CloseIcon() {
   );
 }
 
+function TourIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.4" />
+      <path
+        d="M6.4 6.2a1.75 1.75 0 0 1 3.3.8c0 1-1.2 1.3-1.5 1.8-.1.2-.2.4-.2.7"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+      <circle cx="8" cy="11.5" r="0.8" fill="currentColor" />
+    </svg>
+  );
+}
+
 export default function EasingStudio() {
   const [curve, setCurve] = useState<Curve>(WAVY);
   const [committed, setCommitted] = useState<Curve>(WAVY);
@@ -206,6 +222,7 @@ export default function EasingStudio() {
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState("");
   const [importError, setImportError] = useState<string | null>(null);
+  const [tourOpen, setTourOpen] = useState(() => !hasSeenTour());
 
   const boxRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -343,6 +360,17 @@ export default function EasingStudio() {
     importBtnRef.current?.focus();
   };
 
+  const handleCloseTour = () => {
+    markTourSeen();
+    setTourOpen(false);
+  };
+
+  const handleOpenTour = () => {
+    setImportOpen(false);
+    setImportError(null);
+    setTourOpen(true);
+  };
+
   const handleImportSubmit = () => {
     const result = parseImportedCurve(importText);
     if (!result.ok) {
@@ -400,6 +428,7 @@ export default function EasingStudio() {
         <div className="grid h-full grid-cols-1 gap-2.5 sm:gap-3 lg:grid-cols-[minmax(0,1.45fr)_minmax(380px,1fr)]">
           {/* LEFT COLUMN: DEMO */}
           <section
+            data-tour="demo-panel"
             aria-labelledby="demo-heading"
             className="flex min-h-[440px] flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 lg:min-h-0"
           >
@@ -922,10 +951,21 @@ export default function EasingStudio() {
               className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"
             >
               <header className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 px-3.5 py-2.5 dark:border-zinc-800/80">
-                <h2 id="graph-heading" className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-                  Graph
-                </h2>
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex items-center gap-2">
+                  <h2 id="graph-heading" className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+                    Graph
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={handleOpenTour}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-600 transition-colors duration-150 hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:bg-zinc-800/80 dark:hover:text-zinc-100"
+                    title="Start interactive graph tour"
+                  >
+                    <TourIcon />
+                    <span>Tour</span>
+                  </button>
+                </div>
+                <div data-tour="graph-actions" className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     className={iconBtn}
@@ -940,6 +980,10 @@ export default function EasingStudio() {
                     type="button"
                     className={iconBtn}
                     onClick={() => {
+                      if (tourOpen) {
+                        markTourSeen();
+                        setTourOpen(false);
+                      }
                       setImportError(null);
                       setImportOpen(true);
                     }}
@@ -970,7 +1014,7 @@ export default function EasingStudio() {
               </header>
 
               {/* Presets / Saved Switcher & Strip */}
-              <div className="border-b border-zinc-200/60 dark:border-zinc-800/60">
+              <div data-tour="graph-library" className="border-b border-zinc-200/60 dark:border-zinc-800/60">
                 <div className="flex items-center justify-between px-3 pt-2">
                   <div
                     className="inline-flex rounded-md border border-zinc-200 bg-zinc-100/80 p-0.5 dark:border-zinc-800 dark:bg-zinc-950"
@@ -1077,7 +1121,7 @@ export default function EasingStudio() {
                 </div>
               </div>
 
-              <div className="flex min-h-[240px] flex-1 items-center justify-center p-1.5">
+              <div data-tour="graph-canvas" className="flex min-h-[240px] flex-1 items-center justify-center p-1.5">
                 <CurveEditor
                   curve={curve}
                   onChange={(next) => {
@@ -1097,6 +1141,7 @@ export default function EasingStudio() {
 
             {/* BOTTOM-RIGHT: PROPS */}
             <section
+              data-tour="props-panel"
               aria-labelledby="props-heading"
               className="flex flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"
             >
@@ -1318,6 +1363,7 @@ export default function EasingStudio() {
           </div>
         </div>
       ) : null}
+      <GraphTour open={tourOpen} onClose={handleCloseTour} />
     </main>
   );
 }
