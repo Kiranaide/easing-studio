@@ -16,6 +16,7 @@ import {
   type Format,
   type Prop,
 } from "./easing";
+import { deleteSavedGraph, loadSavedGraphs, saveGraph, type SavedGraph } from "./storage";
 
 const iconBtn =
   "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition-colors duration-150 hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-800/80 dark:hover:text-zinc-100";
@@ -74,6 +75,33 @@ function FlipIcon() {
   );
 }
 
+function SaveIcon({ saved }: { saved: boolean }) {
+  if (saved) {
+    return (
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path
+          d="M3.5 8.5 6.5 11.5 12.5 4.75"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M4 2.75h6.5l2.75 2.75v7.75a1 1 0 0 1-1 1H3.75a1 1 0 0 1-1-1V3.75a1 1 0 0 1 1-1Zm1.5 0v3.5h4.5v-3.5M5.25 13.25V9.5h5.5v3.75"
+        stroke="currentColor"
+        strokeWidth="1.35"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function DownloadIcon() {
   return (
     <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -114,10 +142,23 @@ function CopyIcon({ copied }: { copied: boolean }) {
   );
 }
 
+function CloseIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="m4.25 4.25 7.5 7.5m0-7.5-7.5 7.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export default function EasingStudio() {
   const [curve, setCurve] = useState<Curve>(WAVY);
   const [committed, setCommitted] = useState<Curve>(WAVY);
   const [activePreset, setActivePreset] = useState<string | null>("Wavy");
+  const [activeSavedId, setActiveSavedId] = useState<string | null>(null);
+  const [libraryTab, setLibraryTab] = useState<"examples" | "saved">("examples");
+  const [savedGraphs, setSavedGraphs] = useState<SavedGraph[]>(() => loadSavedGraphs());
+  const [justSaved, setJustSaved] = useState(false);
+
   const [format, setFormat] = useState<Format>("linear");
   const [demoView, setDemoView] = useState<"preview" | "scroll" | "code">("preview");
   const [scrollProgress, setScrollProgress] = useState(0);
@@ -176,10 +217,11 @@ export default function EasingStudio() {
     };
   }, [committed, prop, duration, tolerance, format, demoView, replayTick]);
 
-  const applyCurve = (next: Curve, presetName: string | null = null) => {
+  const applyCurve = (next: Curve, presetName: string | null = null, savedId: string | null = null) => {
     setCurve(next);
     setCommitted(next);
     setActivePreset(presetName);
+    setActiveSavedId(savedId);
   };
 
   const handleCopy = async () => {
@@ -187,6 +229,24 @@ export default function EasingStudio() {
     setCopied(true);
     setLiveStatus("Export code copied to clipboard");
     window.setTimeout(() => setCopied(false), 1400);
+  };
+
+  const handleSaveGraph = () => {
+    const label = name.trim() || activePreset || `Curve ${savedGraphs.length + 1}`;
+    const updated = saveGraph(label, curve);
+    setSavedGraphs(updated);
+    setActiveSavedId(updated[0]?.id ?? null);
+    setActivePreset(null);
+    setJustSaved(true);
+    setLiveStatus(`Saved curve "${label}"`);
+    window.setTimeout(() => setJustSaved(false), 1400);
+  };
+
+  const handleDeleteSaved = (id: string, label: string) => {
+    const updated = deleteSavedGraph(id);
+    setSavedGraphs(updated);
+    if (activeSavedId === id) setActiveSavedId(null);
+    setLiveStatus(`Deleted saved curve "${label}"`);
   };
 
   const handleDownloadPrfpset = () => {
@@ -222,7 +282,8 @@ export default function EasingStudio() {
 
   const activeFormat = EXPORT_FORMATS.find((t) => t.id === format) ?? EXPORT_FORMATS[0];
   const countLabel = `${count} ${activeFormat.unit}`;
-  const headerBadge = activePreset ?? (name.trim() || "custom");
+  const activeSavedName = savedGraphs.find((g) => g.id === activeSavedId)?.name;
+  const headerBadge = activePreset ?? activeSavedName ?? (name.trim() || "custom");
 
   return (
     <main className="min-h-dvh p-3 sm:p-4 lg:h-dvh lg:overflow-hidden">
@@ -744,6 +805,15 @@ export default function EasingStudio() {
                   <button
                     type="button"
                     className={iconBtn}
+                    onClick={handleSaveGraph}
+                    title="Save current curve to browser storage"
+                  >
+                    <SaveIcon saved={justSaved} />
+                    <span>{justSaved ? "Saved" : "Save"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={iconBtn}
                     onClick={() => applyCurve(addPoint(curve))}
                     title="Split widest segment"
                   >
@@ -762,10 +832,46 @@ export default function EasingStudio() {
                 </div>
               </header>
 
-              {/* Presets */}
+              {/* Presets / Saved Switcher & Strip */}
               <div className="border-b border-zinc-200/60 dark:border-zinc-800/60">
+                <div className="flex items-center justify-between px-3 pt-2">
+                  <div
+                    className="inline-flex rounded-md border border-zinc-200 bg-zinc-100/80 p-0.5 dark:border-zinc-800 dark:bg-zinc-950"
+                    role="tablist"
+                    aria-label="Curve library"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={libraryTab === "examples"}
+                      onClick={() => setLibraryTab("examples")}
+                      className={`cursor-pointer rounded px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500 ${
+                        libraryTab === "examples"
+                          ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-100"
+                          : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                      }`}
+                    >
+                      Examples ({PRESETS.length})
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={libraryTab === "saved"}
+                      onClick={() => setLibraryTab("saved")}
+                      className={`cursor-pointer rounded px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500 ${
+                        libraryTab === "saved"
+                          ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-100"
+                          : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                      }`}
+                    >
+                      Saved ({savedGraphs.length})
+                    </button>
+                  </div>
+                </div>
+
                 <div className="flex items-center gap-1.5 overflow-x-auto px-3 py-2">
-                  {PRESETS.map((p) => {
+                  {libraryTab === "examples" ? (
+                    PRESETS.map((p) => {
                       const isActive = activePreset === p.name;
                       return (
                         <button
@@ -774,7 +880,7 @@ export default function EasingStudio() {
                           title={p.name}
                           aria-pressed={isActive}
                           onClick={() => {
-                            applyCurve(p.curve, p.name);
+                            applyCurve(p.curve, p.name, null);
                             setName(p.name.toLowerCase().replace(/\s+/g, "-"));
                           }}
                           className={`flex shrink-0 cursor-pointer flex-col items-center gap-0.5 rounded-lg border px-2 py-1 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500 ${
@@ -790,7 +896,47 @@ export default function EasingStudio() {
                         </button>
                       );
                     })
-                  }
+                  ) : savedGraphs.length === 0 ? (
+                    <p className="py-2 text-xs text-zinc-500 dark:text-zinc-400">
+                      No saved curves yet. Click <span className="font-medium text-zinc-700 dark:text-zinc-300">Save</span> above to store the current curve.
+                    </p>
+                  ) : (
+                    savedGraphs.map((item) => {
+                      const isActive = activeSavedId === item.id;
+                      return (
+                        <div key={item.id} className="group relative shrink-0">
+                          <button
+                            type="button"
+                            title={item.name}
+                            aria-pressed={isActive}
+                            onClick={() => {
+                              applyCurve(item.curve, null, item.id);
+                              setName(item.name.toLowerCase().replace(/\s+/g, "-"));
+                            }}
+                            className={`flex cursor-pointer flex-col items-center gap-0.5 rounded-lg border px-2.5 py-1 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500 ${
+                              isActive
+                                ? "border-pink-500 bg-pink-50 text-pink-700 dark:border-pink-500/80 dark:bg-pink-500/15 dark:text-pink-300"
+                                : "border-zinc-200 bg-zinc-50/70 text-zinc-600 hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-200"
+                            }`}
+                          >
+                            <Thumb curve={item.curve} />
+                            <span className="max-w-[68px] truncate text-[10px] font-medium leading-tight">
+                              {item.name}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete saved curve ${item.name}`}
+                            title={`Delete ${item.name}`}
+                            onClick={() => handleDeleteSaved(item.id, item.name)}
+                            className="absolute -right-1 -top-1 flex size-4 cursor-pointer items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-500 opacity-0 shadow-xs transition-opacity hover:border-pink-500 hover:text-pink-600 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-pink-500 group-hover:opacity-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:border-pink-500 dark:hover:text-pink-400"
+                          >
+                            <CloseIcon />
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               </div>
 
@@ -800,6 +946,7 @@ export default function EasingStudio() {
                   onChange={(next) => {
                     setCurve(next);
                     setActivePreset(null);
+                    setActiveSavedId(null);
                   }}
                   onCommit={setCommitted}
                   className="h-full w-full"
