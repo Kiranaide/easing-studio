@@ -16,7 +16,7 @@ export type Prop =
   | "textTracking"
   | "flipY";
 
-export type Format = "linear" | "keyframes" | "tw4" | "tw3";
+export type Format = "linear" | "keyframes" | "tw4" | "tw3" | "motion" | "gsap" | "animejs";
 export type GenOptions = { name: string; prop: Prop; duration: number; tolerance: number };
 
 export type CssProp =
@@ -33,6 +33,10 @@ export type PropSpec = {
   cssProp: CssProp;
   formatCss: (y: number) => string;
   cssExtra?: string[];
+  gsapTarget: string;
+  animeTarget: string;
+  motionKey: string;
+  motionValue: (y: number) => number | string;
 };
 
 export type ExportFormatSpec = {
@@ -133,72 +137,120 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
     label: "Translate X",
     cssProp: "transform",
     formatCss: (y) => `translateX(${+(y * 240).toFixed(1)}px)`,
+    gsapTarget: "x: 240",
+    animeTarget: "translateX: 240",
+    motionKey: "x",
+    motionValue: (y) => +(y * 240).toFixed(1),
   },
   translateY: {
     id: "translateY",
     label: "Translate Y",
     cssProp: "transform",
     formatCss: (y) => `translateY(${+(y * 140).toFixed(1)}px)`,
+    gsapTarget: "y: 140",
+    animeTarget: "translateY: 140",
+    motionKey: "y",
+    motionValue: (y) => +(y * 140).toFixed(1),
   },
   scale: {
     id: "scale",
     label: "Scale",
     cssProp: "transform",
     formatCss: (y) => `scale(${f(1 + y * 0.6)})`,
+    gsapTarget: "scale: 1.6",
+    animeTarget: "scale: 1.6",
+    motionKey: "scale",
+    motionValue: (y) => +(1 + y * 0.6).toFixed(3),
   },
   rotate: {
     id: "rotate",
     label: "Rotate",
     cssProp: "transform",
     formatCss: (y) => `rotate(${f(y * 90)}deg)`,
+    gsapTarget: "rotation: 90",
+    animeTarget: "rotate: 90",
+    motionKey: "rotate",
+    motionValue: (y) => +(y * 90).toFixed(2),
   },
   opacity: {
     id: "opacity",
     label: "Opacity",
     cssProp: "opacity",
     formatCss: (y) => f(clamp(y, 0, 1)),
+    gsapTarget: "opacity: 1",
+    animeTarget: "opacity: [0, 1]",
+    motionKey: "opacity",
+    motionValue: (y) => +clamp(y, 0, 1).toFixed(3),
   },
   borderRadius: {
     id: "borderRadius",
     label: "Radius",
     cssProp: "borderRadius",
     formatCss: (y) => `${+(Math.max(0, y) * 48).toFixed(1)}px`,
+    gsapTarget: "borderRadius: 48",
+    animeTarget: "borderRadius: 48",
+    motionKey: "borderRadius",
+    motionValue: (y) => +(Math.max(0, y) * 48).toFixed(1),
   },
   skewX: {
     id: "skewX",
     label: "Skew X",
     cssProp: "transform",
     formatCss: (y) => `skewX(${f(y * 24)}deg)`,
+    gsapTarget: "skewX: 24",
+    animeTarget: "skewX: 24",
+    motionKey: "skewX",
+    motionValue: (y) => +(y * 24).toFixed(2),
   },
   blur: {
     id: "blur",
     label: "Blur",
     cssProp: "filter",
     formatCss: (y) => `blur(${+(Math.max(0, y) * 12).toFixed(2)}px)`,
+    gsapTarget: 'filter: "blur(12px)"',
+    animeTarget: 'filter: "blur(12px)"',
+    motionKey: "filter",
+    motionValue: (y) => `blur(${+(Math.max(0, y) * 12).toFixed(2)}px)`,
   },
   clipMask: {
     id: "clipMask",
     label: "Mask",
     cssProp: "clipPath",
     formatCss: (y) => `inset(0% ${+clamp((1 - y) * 100, 0, 100).toFixed(1)}% 0% 0% round 16px)`,
+    gsapTarget: 'clipPath: "inset(0% 0% 0% 0% round 16px)"',
+    animeTarget: 'clipPath: ["inset(0% 100% 0% 0% round 16px)", "inset(0% 0% 0% 0% round 16px)"]',
+    motionKey: "clipPath",
+    motionValue: (y) => `inset(0% ${+clamp((1 - y) * 100, 0, 100).toFixed(1)}% 0% 0% round 16px)`,
   },
   textRise: {
     id: "textRise",
     label: "Text Mask",
     cssProp: "transform",
     formatCss: (y) => `translateY(${+((1 - y) * 110).toFixed(1)}%)`,
+    gsapTarget: 'yPercent: 0',
+    animeTarget: 'translateY: ["110%", "0%"]',
+    motionKey: "y",
+    motionValue: (y) => `${+((1 - y) * 110).toFixed(1)}%`,
   },
   textTracking: {
     id: "textTracking",
     label: "Tracking",
     cssProp: "letterSpacing",
     formatCss: (y) => `${+((1 - y) * 0.34 - 0.02).toFixed(3)}em`,
+    gsapTarget: 'letterSpacing: "-0.02em"',
+    animeTarget: 'letterSpacing: ["0.32em", "-0.02em"]',
+    motionKey: "letterSpacing",
+    motionValue: (y) => `${+((1 - y) * 0.34 - 0.02).toFixed(3)}em`,
   },
   flipY: {
     id: "flipY",
     label: "3D Flip",
     cssProp: "transform",
     formatCss: (y) => `perspective(600px) rotateY(${f(y * 180)}deg)`,
+    gsapTarget: "rotationY: 180",
+    animeTarget: "rotateY: 180",
+    motionKey: "rotateY",
+    motionValue: (y) => +(y * 180).toFixed(2),
   },
 };
 
@@ -223,6 +275,9 @@ export const EXPORT_FORMATS: ExportFormatSpec[] = [
   { id: "keyframes", label: "Keyframes", unit: "keyframes" },
   { id: "tw4", label: "Tailwind v4", unit: "stops" },
   { id: "tw3", label: "Tailwind v3", unit: "stops" },
+  { id: "motion", label: "Motion", unit: "segments" },
+  { id: "gsap", label: "GSAP", unit: "segments" },
+  { id: "animejs", label: "Anime.js", unit: "stops" },
 ];
 
 export function moveAnchor(c: Curve, k: number, x: number, y: number): Curve {
@@ -418,6 +473,111 @@ export function generate(c: Curve, o: GenOptions, format: Format): { code: strin
   const spec = PROP_REGISTRY[o.prop];
   const declProp = cssDeclName(spec.cssProp);
   const d = `${o.duration}ms`;
+
+  if (format === "motion") {
+    const sec = f(o.duration / 1000);
+    const fmtVal = (val: number | string) => (typeof val === "string" ? JSON.stringify(val) : String(val));
+    const segs = segments(c);
+    if (c.length === 2) {
+      const [, b, cc] = segs[0];
+      const code = [
+        'import { motion } from "motion/react";',
+        "",
+        "export function MotionDemo() {",
+        "  return (",
+        "    <motion.div",
+        `      initial={{ ${spec.motionKey}: ${fmtVal(spec.motionValue(0))} }}`,
+        `      animate={{ ${spec.motionKey}: ${fmtVal(spec.motionValue(1))} }}`,
+        "      transition={{",
+        `        duration: ${sec},`,
+        `        ease: [${f(b.x)}, ${f(b.y)}, ${f(cc.x)}, ${f(cc.y)}],`,
+        "      }}",
+        "    />",
+        "  );",
+        "}",
+      ].join("\n");
+      return { code, count: 1 };
+    }
+
+    const ks = keyframes(c);
+    const vals = ks.map((k) => fmtVal(spec.motionValue(k.y)));
+    const times = ks.map((k) => f(k.x));
+    const eases = segs.map(([a, b, cc, d]) => {
+      const dx = d.x - a.x;
+      const dy = d.y - a.y;
+      if (Math.abs(dy) < 1e-3) return '"linear"';
+      return `[${[(b.x - a.x) / dx, (b.y - a.y) / dy, (cc.x - a.x) / dx, (cc.y - a.y) / dy].map(f).join(", ")}]`;
+    });
+    const code = [
+      'import { motion } from "motion/react";',
+      "",
+      "export function MotionDemo() {",
+      "  return (",
+      "    <motion.div",
+      `      animate={{ ${spec.motionKey}: [${vals.join(", ")}] }}`,
+      "      transition={{",
+      `        duration: ${sec},`,
+      `        times: [${times.join(", ")}],`,
+      `        ease: [${eases.join(", ")}],`,
+      "      }}",
+      "    />",
+      "  );",
+      "}",
+    ].join("\n");
+    return { code, count: segs.length };
+  }
+
+  if (format === "gsap") {
+    const segs = segments(c);
+    const svgPath =
+      `M${f(c[0].x)},${f(c[0].y)} ` +
+      segs
+        .map(([, b, cc, e]) => `C${f(b.x)},${f(b.y)} ${f(cc.x)},${f(cc.y)} ${f(e.x)},${f(e.y)}`)
+        .join(" ");
+    const sec = f(o.duration / 1000);
+    const code = [
+      'import gsap from "gsap";',
+      'import { CustomEase } from "gsap/CustomEase";',
+      "",
+      "gsap.registerPlugin(CustomEase);",
+      `CustomEase.create("${n}", "${svgPath}");`,
+      "",
+      `gsap.to(".${n}", {`,
+      `  ${spec.gsapTarget},`,
+      `  duration: ${sec},`,
+      `  ease: "${n}",`,
+      "});",
+    ].join("\n");
+    return { code, count: segs.length };
+  }
+
+  if (format === "animejs") {
+    if (c.length === 2) {
+      const [, b, cc] = segments(c)[0];
+      const easeExpr = `cubicBezier(${f(b.x)}, ${f(b.y)}, ${f(cc.x)}, ${f(cc.y)})`;
+      const code = [
+        'import { animate, cubicBezier } from "animejs";',
+        "",
+        `animate(".${n}", {`,
+        `  ${spec.animeTarget},`,
+        `  duration: ${o.duration},`,
+        `  ease: ${easeExpr},`,
+        "});",
+      ].join("\n");
+      return { code, count: 2 };
+    }
+    const { css: L, stops } = linearEasing(c, o.tolerance);
+    const code = [
+      'import { animate } from "animejs";',
+      "",
+      `animate(".${n}", {`,
+      `  ${spec.animeTarget},`,
+      `  duration: ${o.duration},`,
+      `  ease: "${L}",`,
+      "});",
+    ].join("\n");
+    return { code, count: stops };
+  }
 
   const extraLines = spec.cssExtra ? `${spec.cssExtra.map((l) => `  ${l}`).join("\n")}\n` : "";
 
