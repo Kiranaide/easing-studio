@@ -10,10 +10,12 @@ bun run dev
 ## Docker
 
 ```bash
-docker compose up --build
+docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 ```
 
-The container builds the app with Bun and serves the static bundle from Caddy on port `8080`. Set `PORT` to change the host port.
+Open `http://localhost:8080`. If that port is busy, set `PORT` to a free host port before starting Compose.
+
+For Coolify, use `docker-compose.yml` and route the domain to port `80` on the `easing-studio` service.
 
 Stack: Vite, React 19, TypeScript, Tailwind v4 (`@tailwindcss/vite`).
 
