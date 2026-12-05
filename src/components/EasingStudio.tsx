@@ -74,6 +74,20 @@ function FlipIcon() {
   );
 }
 
+function DownloadIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M8 2.75v7.5m0 0 2.75-2.75M8 10.25 5.25 7.5M3 12.75h10"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function CopyIcon({ copied }: { copied: boolean }) {
   if (copied) {
     return (
@@ -173,6 +187,21 @@ export default function EasingStudio() {
     setCopied(true);
     setLiveStatus("Export code copied to clipboard");
     window.setTimeout(() => setCopied(false), 1400);
+  };
+
+  const handleDownloadPrfpset = () => {
+    const slug = (name.trim() || "easing").replace(/[^a-z0-9-]/gi, "-").toLowerCase();
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<PremiereData Version="3">\n${code}\n</PremiereData>\n`;
+    const blob = new Blob([xml], { type: "application/xml" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${slug}.prfpset`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setLiveStatus(`Downloaded ${slug}.prfpset`);
   };
 
   const handleAutoScroll = () => {
@@ -657,6 +686,17 @@ export default function EasingStudio() {
                       );
                     })}
                   </div>
+
+                  {format === "premiere" ? (
+                    <button
+                      type="button"
+                      onClick={handleDownloadPrfpset}
+                      className={iconBtn}
+                    >
+                      <DownloadIcon />
+                      <span>Download .prfpset</span>
+                    </button>
+                  ) : null}
                 </div>
                 <pre className="min-h-0 flex-1 overflow-auto rounded-lg border border-zinc-200 bg-white p-3.5 font-mono text-[12.5px] leading-relaxed text-zinc-800 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">
                   <code>{code}</code>

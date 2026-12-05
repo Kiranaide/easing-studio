@@ -16,7 +16,7 @@ export type Prop =
   | "textTracking"
   | "flipY";
 
-export type Format = "linear" | "keyframes" | "tw4" | "tw3" | "motion" | "gsap" | "animejs";
+export type Format = "linear" | "keyframes" | "tw4" | "tw3" | "motion" | "gsap" | "animejs" | "ae" | "premiere";
 export type GenOptions = { name: string; prop: Prop; duration: number; tolerance: number };
 
 export type CssProp =
@@ -33,6 +33,11 @@ export type PropSpec = {
   cssProp: CssProp;
   formatCss: (y: number) => string;
   cssExtra?: string[];
+  aeGroup: string;
+  aeColumns: string[];
+  aeRow: (y: number) => string[];
+  premiereName: string;
+  premiereValue: (y: number) => number;
   gsapTarget: string;
   animeTarget: string;
   motionKey: string;
@@ -48,8 +53,13 @@ export type ExportFormatSpec = {
 export const Y_MIN = -0.4;
 export const Y_MAX = 1.4;
 
+const AE_FPS = 60;
+const PREMIERE_TICKS_PER_SECOND = 254016000000;
+const PREMIERE_TICKS_PER_FRAME = PREMIERE_TICKS_PER_SECOND / AE_FPS;
+
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 export const f = (n: number) => String(+n.toFixed(3));
+const f2 = (n: number) => String(+n.toFixed(2));
 const cssDeclName = (cssProp: CssProp) => {
   if (cssProp === "borderRadius") return "border-radius";
   if (cssProp === "clipPath") return "clip-path";
@@ -137,6 +147,11 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
     label: "Translate X",
     cssProp: "transform",
     formatCss: (y) => `translateX(${+(y * 240).toFixed(1)}px)`,
+    aeGroup: "Transform\tPosition",
+    aeColumns: ["Frame", "X pixels", "Y pixels", "Z pixels"],
+    aeRow: (y) => [f2(960 + y * 240), "540", "0"],
+    premiereName: "Position X",
+    premiereValue: (y) => +(960 + y * 240).toFixed(2),
     gsapTarget: "x: 240",
     animeTarget: "translateX: 240",
     motionKey: "x",
@@ -147,6 +162,11 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
     label: "Translate Y",
     cssProp: "transform",
     formatCss: (y) => `translateY(${+(y * 140).toFixed(1)}px)`,
+    aeGroup: "Transform\tPosition",
+    aeColumns: ["Frame", "X pixels", "Y pixels", "Z pixels"],
+    aeRow: (y) => ["960", f2(540 + y * 140), "0"],
+    premiereName: "Position Y",
+    premiereValue: (y) => +(540 + y * 140).toFixed(2),
     gsapTarget: "y: 140",
     animeTarget: "translateY: 140",
     motionKey: "y",
@@ -157,6 +177,14 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
     label: "Scale",
     cssProp: "transform",
     formatCss: (y) => `scale(${f(1 + y * 0.6)})`,
+    aeGroup: "Transform\tScale",
+    aeColumns: ["Frame", "X percent", "Y percent", "Z percent"],
+    aeRow: (y) => {
+      const pct = f2(100 + y * 60);
+      return [pct, pct, "100"];
+    },
+    premiereName: "Scale",
+    premiereValue: (y) => +(100 + y * 60).toFixed(2),
     gsapTarget: "scale: 1.6",
     animeTarget: "scale: 1.6",
     motionKey: "scale",
@@ -167,6 +195,11 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
     label: "Rotate",
     cssProp: "transform",
     formatCss: (y) => `rotate(${f(y * 90)}deg)`,
+    aeGroup: "Transform\tRotation",
+    aeColumns: ["Frame", "degrees"],
+    aeRow: (y) => [f2(y * 90)],
+    premiereName: "Rotation",
+    premiereValue: (y) => +(y * 90).toFixed(2),
     gsapTarget: "rotation: 90",
     animeTarget: "rotate: 90",
     motionKey: "rotate",
@@ -177,6 +210,11 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
     label: "Opacity",
     cssProp: "opacity",
     formatCss: (y) => f(clamp(y, 0, 1)),
+    aeGroup: "Transform\tOpacity",
+    aeColumns: ["Frame", "percent"],
+    aeRow: (y) => [f2(clamp(y, 0, 1) * 100)],
+    premiereName: "Opacity",
+    premiereValue: (y) => +(clamp(y, 0, 1) * 100).toFixed(2),
     gsapTarget: "opacity: 1",
     animeTarget: "opacity: [0, 1]",
     motionKey: "opacity",
@@ -187,6 +225,11 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
     label: "Radius",
     cssProp: "borderRadius",
     formatCss: (y) => `${+(Math.max(0, y) * 48).toFixed(1)}px`,
+    aeGroup: "Effects\tRound Corners\tRadius",
+    aeColumns: ["Frame", "pixels"],
+    aeRow: (y) => [f2(Math.max(0, y) * 48)],
+    premiereName: "Corner Radius",
+    premiereValue: (y) => +(Math.max(0, y) * 48).toFixed(2),
     gsapTarget: "borderRadius: 48",
     animeTarget: "borderRadius: 48",
     motionKey: "borderRadius",
@@ -197,6 +240,11 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
     label: "Skew X",
     cssProp: "transform",
     formatCss: (y) => `skewX(${f(y * 24)}deg)`,
+    aeGroup: "Effects\tTransform\tSkew",
+    aeColumns: ["Frame", "degrees"],
+    aeRow: (y) => [f2(y * 24)],
+    premiereName: "Skew",
+    premiereValue: (y) => +(y * 24).toFixed(2),
     gsapTarget: "skewX: 24",
     animeTarget: "skewX: 24",
     motionKey: "skewX",
@@ -207,6 +255,11 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
     label: "Blur",
     cssProp: "filter",
     formatCss: (y) => `blur(${+(Math.max(0, y) * 12).toFixed(2)}px)`,
+    aeGroup: "Effects\tGaussian Blur\tBlurriness",
+    aeColumns: ["Frame", "pixels"],
+    aeRow: (y) => [f2(Math.max(0, y) * 12)],
+    premiereName: "Blurriness",
+    premiereValue: (y) => +(Math.max(0, y) * 12).toFixed(2),
     gsapTarget: 'filter: "blur(12px)"',
     animeTarget: 'filter: "blur(12px)"',
     motionKey: "filter",
@@ -217,6 +270,11 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
     label: "Mask",
     cssProp: "clipPath",
     formatCss: (y) => `inset(0% ${+clamp((1 - y) * 100, 0, 100).toFixed(1)}% 0% 0% round 16px)`,
+    aeGroup: "Effects\tLinear Wipe\tTransition Completion",
+    aeColumns: ["Frame", "percent"],
+    aeRow: (y) => [f2(clamp((1 - y) * 100, 0, 100))],
+    premiereName: "Crop Right",
+    premiereValue: (y) => +clamp((1 - y) * 100, 0, 100).toFixed(2),
     gsapTarget: 'clipPath: "inset(0% 0% 0% 0% round 16px)"',
     animeTarget: 'clipPath: ["inset(0% 100% 0% 0% round 16px)", "inset(0% 0% 0% 0% round 16px)"]',
     motionKey: "clipPath",
@@ -227,6 +285,11 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
     label: "Text Mask",
     cssProp: "transform",
     formatCss: (y) => `translateY(${+((1 - y) * 110).toFixed(1)}%)`,
+    aeGroup: "Transform\tPosition",
+    aeColumns: ["Frame", "X pixels", "Y pixels", "Z pixels"],
+    aeRow: (y) => ["960", f2(540 + (1 - y) * 110), "0"],
+    premiereName: "Text Rise Y",
+    premiereValue: (y) => +(540 + (1 - y) * 110).toFixed(2),
     gsapTarget: 'yPercent: 0',
     animeTarget: 'translateY: ["110%", "0%"]',
     motionKey: "y",
@@ -237,6 +300,11 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
     label: "Tracking",
     cssProp: "letterSpacing",
     formatCss: (y) => `${+((1 - y) * 0.34 - 0.02).toFixed(3)}em`,
+    aeGroup: "Text\tAnimator 1\tTracking Amount",
+    aeColumns: ["Frame", "units"],
+    aeRow: (y) => [f2((1 - y) * 120)],
+    premiereName: "Tracking",
+    premiereValue: (y) => +((1 - y) * 120).toFixed(2),
     gsapTarget: 'letterSpacing: "-0.02em"',
     animeTarget: 'letterSpacing: ["0.32em", "-0.02em"]',
     motionKey: "letterSpacing",
@@ -247,6 +315,11 @@ export const PROP_REGISTRY: Record<Prop, PropSpec> = {
     label: "3D Flip",
     cssProp: "transform",
     formatCss: (y) => `perspective(600px) rotateY(${f(y * 180)}deg)`,
+    aeGroup: "Transform\tY Rotation",
+    aeColumns: ["Frame", "degrees"],
+    aeRow: (y) => [f2(y * 180)],
+    premiereName: "Y Rotation",
+    premiereValue: (y) => +(y * 180).toFixed(2),
     gsapTarget: "rotationY: 180",
     animeTarget: "rotateY: 180",
     motionKey: "rotateY",
@@ -278,6 +351,8 @@ export const EXPORT_FORMATS: ExportFormatSpec[] = [
   { id: "motion", label: "Motion", unit: "segments" },
   { id: "gsap", label: "GSAP", unit: "segments" },
   { id: "animejs", label: "Anime.js", unit: "stops" },
+  { id: "ae", label: "After Effects", unit: "frames" },
+  { id: "premiere", label: "Premiere Pro", unit: "frames" },
 ];
 
 export function moveAnchor(c: Curve, k: number, x: number, y: number): Curve {
@@ -577,6 +652,55 @@ export function generate(c: Curve, o: GenOptions, format: Format): { code: strin
       "});",
     ].join("\n");
     return { code, count: stops };
+  }
+
+  if (format === "ae") {
+    const totalFrames = Math.max(1, Math.round((o.duration / 1000) * AE_FPS));
+    const rows: string[] = [];
+    for (let frame = 0; frame <= totalFrames; frame++) {
+      const t = frame / totalFrames;
+      const y = yAt(c, t);
+      rows.push(`\t${frame}\t${spec.aeRow(y).join("\t")}`);
+    }
+    const code = [
+      "Adobe After Effects 8.0 Keyframe Data",
+      "",
+      `\tUnits Per Second\t${AE_FPS}`,
+      "\tSource Width\t1920",
+      "\tSource Height\t1080",
+      "\tSource Pixel Aspect Ratio\t1",
+      "\tComp Pixel Aspect Ratio\t1",
+      "",
+      spec.aeGroup,
+      `\t${spec.aeColumns.join("\t")}`,
+      ...rows,
+      "",
+      "End of Keyframe Data",
+    ].join("\n");
+    return { code, count: rows.length };
+  }
+
+  if (format === "premiere") {
+    const totalFrames = Math.max(1, Math.round((o.duration / 1000) * AE_FPS));
+    const entries: string[] = [];
+    for (let frame = 0; frame <= totalFrames; frame++) {
+      const t = frame / totalFrames;
+      const y = yAt(c, t);
+      const ticks = Math.round(frame * PREMIERE_TICKS_PER_FRAME);
+      const val = spec.premiereValue(y);
+      entries.push(`${ticks},${val},0,0,0,0,0,0`);
+    }
+    const startVal = spec.premiereValue(yAt(c, 0));
+    const code = [
+      `<!-- Easing Studio: ${n} (${o.duration}ms @ ${AE_FPS}fps) -->`,
+      `<VideoComponentParam ObjectUID="1">`,
+      `  <Name>${spec.premiereName}</Name>`,
+      `  <IsTimeVarying>true</IsTimeVarying>`,
+      `  <StartKeyframe>-91445760000000000,${startVal},0,0,0,0,0,0</StartKeyframe>`,
+      `  <Keyframes>${entries.join(";")}</Keyframes>`,
+      `</VideoComponentParam>`,
+    ].join("\n");
+    return { code, count: entries.length };
   }
 
   const extraLines = spec.cssExtra ? `${spec.cssExtra.map((l) => `  ${l}`).join("\n")}\n` : "";
