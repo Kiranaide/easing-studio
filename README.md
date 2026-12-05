@@ -7,6 +7,14 @@ bun install
 bun run dev
 ```
 
+## Docker
+
+```bash
+docker compose up --build
+```
+
+The container builds the app with Bun and serves the static bundle from Caddy on port `8080`. Set `PORT` to change the host port.
+
 Stack: Vite, React 19, TypeScript, Tailwind v4 (`@tailwindcss/vite`).
 
 ## Files
