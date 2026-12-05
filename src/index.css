@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+/* Follow the OS color scheme with Tailwind's dark: variants */
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+@theme {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+
+  body {
+    @apply bg-zinc-100 font-sans text-zinc-900 antialiased selection:bg-pink-500/20 selection:text-pink-700 dark:bg-zinc-950 dark:text-zinc-100 dark:selection:bg-pink-500/30 dark:selection:text-pink-200;
+  }
+}
+
+.studio-stage-grid {
+  background-image: radial-gradient(circle, color-mix(in oklab, currentColor 14%, transparent) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.studio-checkerboard {
+  background-image: repeating-conic-gradient(
+    color-mix(in oklab, currentColor 18%, transparent) 0% 25%,
+    transparent 0% 50%
+  );
+  background-size: 14px 14px;
+}
