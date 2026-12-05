@@ -1,0 +1,16 @@
+{
+  "name": "Easing Studio",
+  "short_name": "Easing Studio",
+  "description": "Multi-point easing curve editor with live stage and scroll previews. Export to CSS linear(), keyframes, Tailwind, Motion, GSAP, Anime.js, After Effects, and Premiere Pro.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
