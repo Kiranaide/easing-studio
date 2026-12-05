@@ -16,7 +16,21 @@ import {
   type Format,
   type Prop,
 } from "./easing";
+import { parseImportedCurve } from "./importers";
 import { deleteSavedGraph, loadSavedGraphs, saveGraph, type SavedGraph } from "./storage";
+
+const IMPORT_FORMAT_HINTS = [
+  "CSS cubic-bezier()",
+  "CSS linear()",
+  "@keyframes",
+  "Tailwind",
+  "Motion",
+  "GSAP",
+  "Anime.js",
+  "After Effects",
+  "Premiere Pro",
+  "JSON",
+];
 
 const iconBtn =
   "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition-colors duration-150 hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-800/80 dark:hover:text-zinc-100";
@@ -102,6 +116,20 @@ function SaveIcon({ saved }: { saved: boolean }) {
   );
 }
 
+function ImportIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M8 2.75v7m0 0 2.5-2.5M8 9.75 5.5 7.25M3 11.25v1a1.25 1.25 0 0 0 1.25 1.25h7.5A1.25 1.25 0 0 0 13 12.25v-1"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function DownloadIcon() {
   return (
     <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -170,11 +198,20 @@ export default function EasingStudio() {
   const [replayTick, setReplayTick] = useState(0);
   const [liveStatus, setLiveStatus] = useState("");
 
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState("");
+  const [importError, setImportError] = useState<string | null>(null);
+
   const boxRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const importBtnRef = useRef<HTMLButtonElement>(null);
+  const importInputRef = useRef<HTMLTextAreaElement>(null);
+
   const nameId = useId();
   const durationId = useId();
   const toleranceId = useId();
+  const importTitleId = useId();
+  const importTextareaId = useId();
 
   const { code, count } = useMemo(
     () => generate(curve, { name, prop, duration, tolerance }, format),
@@ -217,6 +254,21 @@ export default function EasingStudio() {
     };
   }, [committed, prop, duration, tolerance, format, demoView, replayTick]);
 
+  // Modal focus management + Escape key close.
+  useEffect(() => {
+    if (!importOpen) return;
+    importInputRef.current?.focus();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setImportOpen(false);
+        setImportError(null);
+        importBtnRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [importOpen]);
+
   const applyCurve = (next: Curve, presetName: string | null = null, savedId: string | null = null) => {
     setCurve(next);
     setCommitted(next);
@@ -247,6 +299,27 @@ export default function EasingStudio() {
     setSavedGraphs(updated);
     if (activeSavedId === id) setActiveSavedId(null);
     setLiveStatus(`Deleted saved curve "${label}"`);
+  };
+
+  const handleCloseImport = () => {
+    setImportOpen(false);
+    setImportError(null);
+    importBtnRef.current?.focus();
+  };
+
+  const handleImportSubmit = () => {
+    const result = parseImportedCurve(importText);
+    if (!result.ok) {
+      setImportError(result.error);
+      return;
+    }
+    applyCurve(result.curve, null, null);
+    if (result.name) setName(result.name);
+    setImportText("");
+    setImportError(null);
+    setImportOpen(false);
+    setLiveStatus(`Imported curve from ${result.source}`);
+    importBtnRef.current?.focus();
   };
 
   const handleDownloadPrfpset = () => {
@@ -812,6 +885,19 @@ export default function EasingStudio() {
                     <span>{justSaved ? "Saved" : "Save"}</span>
                   </button>
                   <button
+                    ref={importBtnRef}
+                    type="button"
+                    className={iconBtn}
+                    onClick={() => {
+                      setImportError(null);
+                      setImportOpen(true);
+                    }}
+                    title="Import curve from Tailwind, CSS, After Effects, or Premiere Pro"
+                  >
+                    <ImportIcon />
+                    <span>Import</span>
+                  </button>
+                  <button
                     type="button"
                     className={iconBtn}
                     onClick={() => applyCurve(addPoint(curve))}
@@ -1056,6 +1142,88 @@ export default function EasingStudio() {
           </div>
         </div>
       </div>
+
+      {/* IMPORT CURVE MODAL */}
+      {importOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 p-4 backdrop-blur-[2px]"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) handleCloseImport();
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={importTitleId}
+            className="w-full max-w-lg rounded-2xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-zinc-900"
+          >
+            <header className="flex items-center justify-between border-b border-zinc-200/80 px-5 py-3.5 dark:border-zinc-800/80">
+              <h2 id={importTitleId} className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+                Import Curve
+              </h2>
+              <button
+                type="button"
+                aria-label="Close import dialog"
+                onClick={handleCloseImport}
+                className="flex size-7 cursor-pointer items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-2 focus-visible:outline-pink-500 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              >
+                <CloseIcon />
+              </button>
+            </header>
+
+            <div className="space-y-3 p-5">
+              <div className="flex flex-wrap gap-1.5" aria-label="Supported formats">
+                {IMPORT_FORMAT_HINTS.map((hint) => (
+                  <span
+                    key={hint}
+                    className="rounded-md border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-[11px] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400"
+                  >
+                    {hint}
+                  </span>
+                ))}
+              </div>
+
+              <label htmlFor={importTextareaId} className="block">
+                <span className="sr-only">Paste easing code or keyframe data</span>
+                <textarea
+                  ref={importInputRef}
+                  id={importTextareaId}
+                  rows={8}
+                  value={importText}
+                  onChange={(e) => {
+                    setImportText(e.target.value);
+                    if (importError) setImportError(null);
+                  }}
+                  placeholder={`Paste CSS, Tailwind, Motion, GSAP CustomEase, Anime.js, After Effects Keyframe Data, or Premiere Pro XML...`}
+                  className={`${fieldClass} resize-y font-mono text-xs leading-relaxed`}
+                />
+              </label>
+
+              {importError ? (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300"
+                >
+                  {importError}
+                </p>
+              ) : null}
+            </div>
+
+            <footer className="flex items-center justify-end gap-2 border-t border-zinc-200/80 px-5 py-3.5 dark:border-zinc-800/80">
+              <button type="button" onClick={handleCloseImport} className={iconBtn}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleImportSubmit}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-pink-600 px-3.5 py-1.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-pink-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500 dark:bg-pink-500 dark:text-zinc-950 dark:hover:bg-pink-400"
+              >
+                Import Curve
+              </button>
+            </footer>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }
