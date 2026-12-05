@@ -6,6 +6,8 @@
 @theme {
   --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ease-out-ui: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out-ui: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
 @layer base {
@@ -29,4 +31,73 @@
     transparent 0% 50%
   );
   background-size: 14px 14px;
+}
+
+@keyframes tour-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes tour-step-forward {
+  from {
+    opacity: 0;
+    transform: translate3d(8px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tour-step-backward {
+  from {
+    opacity: 0;
+    transform: translate3d(-8px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.tour-overlay-enter {
+  animation: tour-fade-in 180ms var(--ease-out-ui) both;
+}
+
+.tour-spotlight-rect {
+  transition:
+    x 260ms var(--ease-in-out-ui),
+    y 260ms var(--ease-in-out-ui),
+    width 260ms var(--ease-in-out-ui),
+    height 260ms var(--ease-in-out-ui),
+    rx 260ms var(--ease-in-out-ui),
+    ry 260ms var(--ease-in-out-ui);
+}
+
+.tour-popover-glide {
+  transition: transform 260ms var(--ease-in-out-ui);
+}
+
+.tour-step-enter-next {
+  animation: tour-step-forward 180ms var(--ease-out-ui) both;
+}
+
+.tour-step-enter-prev {
+  animation: tour-step-backward 180ms var(--ease-out-ui) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-spotlight-rect,
+  .tour-popover-glide {
+    transition-duration: 0ms;
+  }
+
+  .tour-step-enter-next,
+  .tour-step-enter-prev {
+    animation: tour-fade-in 150ms var(--ease-out-ui) both;
+  }
 }

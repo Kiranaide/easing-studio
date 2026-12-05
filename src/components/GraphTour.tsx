@@ -245,6 +245,8 @@ type GraphTourProps = {
 
 export function GraphTour({ open, onClose }: GraphTourProps) {
   const [stepIndex, setStepIndex] = useState(0);
+  const [direction, setDirection] = useState<1 | -1>(1);
+  const [motionReady, setMotionReady] = useState(false);
   const [spotlight, setSpotlight] = useState<SpotlightRect | null>(null);
   const [viewport, setViewport] = useState(() => ({
     width: typeof window !== "undefined" ? window.innerWidth : 1280,
@@ -271,7 +273,11 @@ export function GraphTour({ open, onClose }: GraphTourProps) {
   }, [onClose]);
 
   const goToStep = useCallback((nextIndex: number) => {
-    setStepIndex(clamp(nextIndex, 0, TOUR_STEPS.length - 1));
+    setStepIndex((prev) => {
+      const clamped = clamp(nextIndex, 0, TOUR_STEPS.length - 1);
+      if (clamped !== prev) setDirection(clamped > prev ? 1 : -1);
+      return clamped;
+    });
   }, []);
 
   const handleNext = useCallback(() => {
@@ -290,18 +296,25 @@ export function GraphTour({ open, onClose }: GraphTourProps) {
   useEffect(() => {
     if (!open) {
       setStepIndex(0);
+      setDirection(1);
+      setMotionReady(false);
       return;
     }
     const active = document.activeElement;
     previousFocusRef.current =
       active instanceof HTMLElement && active !== document.body ? active : null;
 
-    const raf = window.requestAnimationFrame(() => {
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
       popoverRef.current?.focus({ preventScroll: true });
+      raf2 = window.requestAnimationFrame(() => {
+        setMotionReady(true);
+      });
     });
 
     return () => {
-      window.cancelAnimationFrame(raf);
+      window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
       const prev = previousFocusRef.current;
       if (prev && prev.isConnected) {
         prev.focus({ preventScroll: true });
@@ -359,10 +372,11 @@ export function GraphTour({ open, onClose }: GraphTourProps) {
         rect.right > window.innerWidth - VIEWPORT_MARGIN;
 
       if (outOfView) {
+        const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         target.scrollIntoView({
           block: rect.height > window.innerHeight * 0.7 ? "start" : "center",
           inline: "nearest",
-          behavior: "auto",
+          behavior: reducedMotion ? "auto" : "smooth",
         });
       }
     }
@@ -477,7 +491,7 @@ export function GraphTour({ open, onClose }: GraphTourProps) {
   );
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-50">
+    <div className="tour-overlay-enter pointer-events-none fixed inset-0 z-50">
       {/* Dimmed backdrop with synchronized SVG cutout mask and spotlight ring */}
       <svg
         aria-hidden="true"
@@ -497,6 +511,7 @@ export function GraphTour({ open, onClose }: GraphTourProps) {
                 rx={spotlight.radius}
                 ry={spotlight.radius}
                 fill="black"
+                className={motionReady ? "tour-spotlight-rect" : undefined}
               />
             ) : null}
           </mask>
@@ -518,7 +533,7 @@ export function GraphTour({ open, onClose }: GraphTourProps) {
               ry={spotlight.radius + 2}
               fill="none"
               strokeWidth={4}
-              className="stroke-pink-500/18 dark:stroke-pink-400/20"
+              className={`stroke-pink-500/18 dark:stroke-pink-400/20 ${motionReady ? "tour-spotlight-rect" : ""}`}
             />
             <rect
               x={spotlight.left}
@@ -529,7 +544,7 @@ export function GraphTour({ open, onClose }: GraphTourProps) {
               ry={spotlight.radius}
               fill="none"
               strokeWidth={2}
-              className="stroke-pink-500/90 dark:stroke-pink-400/90"
+              className={`stroke-pink-500/90 dark:stroke-pink-400/90 ${motionReady ? "tour-spotlight-rect" : ""}`}
             />
           </>
         ) : null}
@@ -587,7 +602,9 @@ export function GraphTour({ open, onClose }: GraphTourProps) {
         aria-labelledby={titleId}
         aria-describedby={descId}
         tabIndex={-1}
-        className="pointer-events-auto fixed left-0 top-0 w-[320px] max-w-[calc(100vw-24px)] rounded-xl border border-zinc-200 bg-white p-4 shadow-xl outline-none dark:border-zinc-800 dark:bg-zinc-900"
+        className={`pointer-events-auto fixed left-0 top-0 w-[320px] max-w-[calc(100vw-24px)] rounded-xl border border-zinc-200 bg-white p-4 shadow-xl outline-none will-change-transform dark:border-zinc-800 dark:bg-zinc-900 ${
+          motionReady ? "tour-popover-glide" : ""
+        }`}
         style={{
           transform: `translate3d(${Math.round(popoverPos.left)}px, ${Math.round(popoverPos.top)}px, 0)`,
         }}
@@ -606,7 +623,16 @@ export function GraphTour({ open, onClose }: GraphTourProps) {
           </button>
         </div>
 
-        <div>
+        <div
+          key={step.id}
+          className={
+            motionReady
+              ? direction > 0
+                ? "tour-step-enter-next"
+                : "tour-step-enter-prev"
+              : undefined
+          }
+        >
           <h2
             id={titleId}
             className="mt-2.5 text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100"
@@ -633,7 +659,7 @@ export function GraphTour({ open, onClose }: GraphTourProps) {
                   aria-label={`Step ${idx + 1}: ${item.title}`}
                   aria-current={active ? "step" : undefined}
                   onClick={() => goToStep(idx)}
-                  className={`h-1.5 cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500 ${
+                  className={`h-1.5 cursor-pointer rounded-full transition-[width,background-color] duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500 ${
                     active
                       ? "w-4 bg-pink-600 dark:bg-pink-500"
                       : "w-1.5 bg-zinc-200 hover:bg-zinc-400 dark:bg-zinc-700 dark:hover:bg-zinc-500"
