@@ -4,6 +4,7 @@ import {
   HOVER_CARD_TRACK_META,
   deleteGrowthKeyframe,
   deleteRevealKeyframe,
+  globalTimeToRevealRelative,
   insertGrowthKeyframeAt,
   insertRevealKeyframeAt,
   moveGrowthKeyframe,
@@ -53,6 +54,41 @@ function isEditableElement(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
 
+function findIntervalForTrack(
+  doc: HoverCardDocument,
+  track: HoverCardTrackId,
+  playhead: number,
+): HoverCardSelection {
+  if (track === "growth") {
+    let segIdx = 0;
+    for (let i = 0; i < doc.growth.length - 1; i++) {
+      if (playhead >= doc.growth[i].at && playhead <= doc.growth[i + 1].at) {
+        segIdx = i;
+        break;
+      }
+    }
+    return {
+      kind: "interval",
+      track: "growth",
+      startKeyframeId: doc.growth[segIdx]?.id ?? doc.growth[0].id,
+    };
+  }
+  const frames = doc.reveal.tracks[track];
+  const relAt = globalTimeToRevealRelative(doc.reveal, playhead);
+  let segIdx = 0;
+  for (let i = 0; i < frames.length - 1; i++) {
+    if (relAt >= frames[i].at && relAt <= frames[i + 1].at) {
+      segIdx = i;
+      break;
+    }
+  }
+  return {
+    kind: "interval",
+    track,
+    startKeyframeId: frames[segIdx]?.id ?? frames[0].id,
+  };
+}
+
 export function HoverCardStudio() {
   const [history, setHistory] = useState<HoverCardHistoryState>(() =>
     createHoverCardHistory(loadHoverCardDocument()),
@@ -60,6 +96,7 @@ export function HoverCardStudio() {
   const [panelView, setPanelView] = useState<"stage" | "export">("stage");
   const [exportFormat, setExportFormat] = useState<HoverCardExportFormat>("gsap");
   const [playhead, setPlayhead] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
   const [hoverEnabled, setHoverEnabled] = useState(true);
   const [showFootprintGuide, setShowFootprintGuide] = useState(true);
   const [selectedTrack, setSelectedTrack] = useState<HoverCardTrackId>("growth");
@@ -94,16 +131,62 @@ export function HoverCardStudio() {
   }, []);
 
   const handlePlay = useCallback(() => {
-    controllerRef.current?.play();
-  }, []);
+    const controller = controllerRef.current;
+    if (!controller) return;
+    if (controller.getProgress() >= 0.999) {
+      handleScrub(0);
+    }
+    controller.play();
+    setIsPlaying(true);
+  }, [handleScrub]);
 
   const handleReverse = useCallback(() => {
-    controllerRef.current?.reverse();
-  }, []);
+    const controller = controllerRef.current;
+    if (!controller) return;
+    if (controller.getProgress() <= 0.001) {
+      handleScrub(1);
+    }
+    controller.reverse();
+    setIsPlaying(true);
+  }, [handleScrub]);
 
   const handlePause = useCallback(() => {
     controllerRef.current?.pause();
+    setIsPlaying(false);
   }, []);
+
+  const handleTogglePlayPause = useCallback(() => {
+    const controller = controllerRef.current;
+    if (!controller) return;
+    if (controller.timeline.isActive()) {
+      controller.pause();
+      setIsPlaying(false);
+      setLiveStatus("Paused hover animation");
+      return;
+    }
+    if (controller.getProgress() >= 0.999) {
+      handleScrub(0);
+      controller.play();
+      setIsPlaying(true);
+      setLiveStatus("Replaying hover animation");
+      return;
+    }
+    controller.play();
+    setIsPlaying(true);
+    setLiveStatus("Playing hover animation");
+  }, [handleScrub]);
+
+  const handleSelectTrack = useCallback(
+    (track: HoverCardTrackId) => {
+      setSelectedTrack(track);
+      setSelection((prev) =>
+        prev && prev.track === track
+          ? prev
+          : findIntervalForTrack(doc, track, progressRef.current),
+      );
+    },
+    [doc],
+  );
 
   const handleResetPlayhead = useCallback(() => {
     handleScrub(0);
@@ -315,6 +398,7 @@ export function HoverCardStudio() {
       const frames = track === "growth" ? doc.growth : doc.reveal.tracks[track];
       const index = frames.findIndex(({ id }) => id === keyframeId);
       if (index <= 0 || index === frames.length - 1) return;
+      const fallbackStartId = frames[index - 1]?.id ?? frames[0].id;
       setHistory((prev) => {
         const nextDoc =
           track === "growth"
@@ -322,18 +406,31 @@ export function HoverCardStudio() {
             : deleteRevealKeyframe(prev.present, track, keyframeId);
         return commitDiscreteChange(prev, nextDoc);
       });
-      setSelection(null);
+      setSelectedTrack(track);
+      setSelection({ kind: "interval", track, startKeyframeId: fallbackStartId });
       setLiveStatus(`Deleted ${HOVER_CARD_TRACK_META[track].label} keyframe`);
     },
     [doc],
   );
 
-  // Global keyboard shortcuts: Undo (Ctrl/Cmd+Z), Redo (Ctrl/Cmd+Shift+Z / Ctrl+Y), Delete selected interior keyframe
+  // Global keyboard shortcuts: Space (play/pause/replay), Undo (Ctrl/Cmd+Z), Redo (Ctrl/Cmd+Shift+Z / Ctrl+Y), Delete selected interior keyframe
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (isEditableElement(event.target)) return;
 
       const isMod = event.ctrlKey || event.metaKey;
+      if (
+        panelView === "stage" &&
+        !isMod &&
+        !event.altKey &&
+        (event.code === "Space" || event.key === " ")
+      ) {
+        event.preventDefault();
+        if (!event.repeat) {
+          handleTogglePlayPause();
+        }
+        return;
+      }
       if (isMod && event.key.toLowerCase() === "z" && !event.shiftKey) {
         event.preventDefault();
         handleUndo();
@@ -358,7 +455,14 @@ export function HoverCardStudio() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [effectiveSelection, handleDeleteKeyframe, handleRedo, handleUndo]);
+  }, [
+    effectiveSelection,
+    handleDeleteKeyframe,
+    handleRedo,
+    handleTogglePlayPause,
+    handleUndo,
+    panelView,
+  ]);
 
   const handleQuickCopyMotion = useCallback(async () => {
     const [{ exportHoverCard }, { copyTextToClipboard }] = await Promise.all([
@@ -490,6 +594,8 @@ export function HoverCardStudio() {
                   progressRef={progressRef}
                   controllerRef={controllerRef}
                   onProgressSync={setPlayhead}
+                  onPlayingChange={setIsPlaying}
+                  onSelectTrack={handleSelectTrack}
                   onResizePreview={handleResizePreview}
                   onOffsetYPreview={handleOffsetYPreview}
                   onGestureCommit={handleGestureCommit}
@@ -497,19 +603,22 @@ export function HoverCardStudio() {
                 <HoverCardTimeline
                   doc={doc}
                   playhead={playhead}
+                  isPlaying={isPlaying}
                   hoverEnabled={hoverEnabled}
                   selectedTrack={selectedTrack}
                   selection={effectiveSelection}
-                  onSelectTrack={setSelectedTrack}
+                  onSelectTrack={handleSelectTrack}
                   onSelect={setSelection}
                   onScrub={handleScrub}
                   onPlay={handlePlay}
                   onReverse={handleReverse}
                   onPause={handlePause}
+                  onTogglePlayPause={handleTogglePlayPause}
                   onResetPlayhead={handleResetPlayhead}
                   onToggleHover={() => setHoverEnabled((prev) => !prev)}
                   onAddKeyframeAtPlayhead={handleAddKeyframeAtPlayhead}
                   onDoubleClickTrack={handleDoubleClickTrack}
+                  onDeleteKeyframe={handleDeleteKeyframe}
                   onMoveKeyframePreview={handleMoveKeyframePreview}
                   onRevealWindowPreview={handleRevealWindowPreview}
                   onRevealWindowCommit={handleRevealWindowCommit}
@@ -532,7 +641,11 @@ export function HoverCardStudio() {
           <HoverCardInspector
             doc={doc}
             playhead={playhead}
+            selectedTrack={selectedTrack}
             selection={effectiveSelection}
+            onSelectTrack={handleSelectTrack}
+            onSelect={setSelection}
+            onAddKeyframeAtPlayhead={handleAddKeyframeAtPlayhead}
             onUpdateDiscrete={handleUpdateDiscrete}
             onPreviewCurve={handlePreviewCurve}
             onCommitCurve={handleCommitCurve}

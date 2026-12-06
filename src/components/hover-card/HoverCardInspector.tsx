@@ -6,6 +6,7 @@ import {
   HOVER_CARD_EASE_OPTIONS,
   HOVER_CARD_LIMITS,
   HOVER_CARD_TRACK_META,
+  HOVER_MOTION_REVEAL_TRACK_IDS,
   editorCurveToHoverCurve,
   formatCurveSummary,
   hoverCurveToEditorCurve,
@@ -20,11 +21,21 @@ import {
 import type { HoverCardSelection } from "./hoverCardHistory";
 import { curveFromSlice } from "./hoverCurveSlice";
 import { sampleHoverMotion, type HoverMotionCurve } from "./hoverMotion";
+import { HOVER_TRACK_THEMES } from "./HoverCardTimeline";
+
+const ALL_TRACK_IDS: readonly HoverCardTrackId[] = [
+  "growth",
+  ...HOVER_MOTION_REVEAL_TRACK_IDS,
+];
 
 export interface HoverCardInspectorProps {
   doc: HoverCardDocument;
   playhead: number;
+  selectedTrack: HoverCardTrackId;
   selection: HoverCardSelection;
+  onSelectTrack: (track: HoverCardTrackId) => void;
+  onSelect: (selection: HoverCardSelection) => void;
+  onAddKeyframeAtPlayhead: () => void;
   onUpdateDiscrete: (updater: (prev: HoverCardDocument) => HoverCardDocument) => void;
   onPreviewCurve: (
     track: HoverCardTrackId,
@@ -155,7 +166,11 @@ function NumericField({
 export function HoverCardInspector({
   doc,
   playhead,
+  selectedTrack,
   selection,
+  onSelectTrack,
+  onSelect,
+  onAddKeyframeAtPlayhead,
   onUpdateDiscrete,
   onPreviewCurve,
   onCommitCurve,
@@ -286,6 +301,11 @@ export function HoverCardInspector({
     }
   };
 
+  const activeTrackId: HoverCardTrackId = selection?.track ?? selectedTrack;
+  const activeTrackTheme = HOVER_TRACK_THEMES[activeTrackId];
+  const activeTrackFrames =
+    activeTrackId === "growth" ? doc.growth : doc.reveal.tracks[activeTrackId];
+
   return (
     <section
       aria-labelledby="hover-inspector-heading"
@@ -308,9 +328,123 @@ export function HoverCardInspector({
       </header>
 
       <div className="flex-1 space-y-5 overflow-y-auto p-4">
+        {/* Track & Keyframe Switcher (makes every Growth & Description Reveal track directly editable) */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold tracking-wide text-zinc-500 uppercase dark:text-zinc-400">
+              Editable Track
+            </span>
+            <button
+              type="button"
+              onClick={onAddKeyframeAtPlayhead}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-pink-500 ${activeTrackTheme.addBtn}`}
+            >
+              + Key at {Math.round(playhead * 100)}%
+            </button>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Select track to edit"
+            className="flex flex-wrap gap-1.5"
+          >
+            {ALL_TRACK_IDS.map((trackId) => {
+              const meta = HOVER_CARD_TRACK_META[trackId];
+              const theme = HOVER_TRACK_THEMES[trackId];
+              const isSelected = activeTrackId === trackId;
+              return (
+                <button
+                  key={trackId}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => onSelectTrack(trackId)}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-pink-500 ${
+                    isSelected
+                      ? theme.labelActive
+                      : "border-zinc-200 bg-zinc-50/80 text-zinc-600 hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-950/70 dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:bg-zinc-800/70 dark:hover:text-zinc-200"
+                  }`}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${theme.swatch}`} aria-hidden="true" />
+                  <span>{meta.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Active track keyframes & intervals quick-pick strip */}
+          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-1.5 dark:border-zinc-800/80 dark:bg-zinc-950/60">
+            {activeTrackFrames.map((kf, idx) => {
+              const isEndpoint = idx === 0 || idx === activeTrackFrames.length - 1;
+              const globalPct =
+                activeTrackId === "growth"
+                  ? Math.round(kf.at * 100)
+                  : Math.round(revealRelativeToGlobalTime(doc.reveal, kf.at) * 100);
+              const isKfSelected =
+                selection?.kind === "keyframe" &&
+                selection.track === activeTrackId &&
+                selection.keyframeId === kf.id;
+              const isIntervalSelected =
+                selection?.kind === "interval" &&
+                selection.track === activeTrackId &&
+                selection.startKeyframeId === kf.id;
+
+              return (
+                <div key={kf.id} className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSelect({ kind: "keyframe", track: activeTrackId, keyframeId: kf.id })
+                    }
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      if (!isEndpoint) {
+                        onDeleteKeyframe(activeTrackId, kf.id);
+                      }
+                    }}
+                    title={
+                      isEndpoint
+                        ? `Edit endpoint keyframe at ${globalPct}%`
+                        : `Edit keyframe at ${globalPct}% · right-click to delete`
+                    }
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-pink-500 ${
+                      isKfSelected
+                        ? activeTrackTheme.labelActive
+                        : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700"
+                    }`}
+                  >
+                    <span className={`h-1.5 w-1.5 rotate-45 ${activeTrackTheme.dot}`} aria-hidden="true" />
+                    <span>{globalPct}%</span>
+                  </button>
+
+                  {idx < activeTrackFrames.length - 1 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSelect({
+                          kind: "interval",
+                          track: activeTrackId,
+                          startKeyframeId: kf.id,
+                        })
+                      }
+                      title={`Edit curve for interval ${idx + 1}`}
+                      className={`cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-pink-500 ${
+                        isIntervalSelected
+                          ? activeTrackTheme.countActive
+                          : "text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                      }`}
+                    >
+                      curve
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Selected Interval Curve Editor */}
         {selectedInterval ? (
-          <fieldset className="space-y-3 rounded-xl border border-pink-500/30 bg-pink-500/[0.03] p-3 dark:border-pink-400/25 dark:bg-pink-500/[0.04]">
+          <fieldset className={`space-y-3 rounded-xl border bg-zinc-50/60 p-3 dark:bg-zinc-950/50 ${activeTrackTheme.trackActive}`}>
             <div className="flex items-center justify-between gap-2">
               <legend className="text-xs font-semibold tracking-wide text-zinc-900 uppercase dark:text-zinc-100">
                 {HOVER_CARD_TRACK_META[selectedInterval.track].label} Interval Curve

@@ -30,6 +30,8 @@ export interface HoverCardStageProps {
   progressRef: RefObject<number>;
   controllerRef: RefObject<HoverMotionController | null>;
   onProgressSync: (progress: number) => void;
+  onPlayingChange?: (playing: boolean) => void;
+  onSelectTrack?: (track: "growth" | "offsetY") => void;
   onResizePreview: (baseDoc: HoverCardDocument, at: number, size: HoverCardSize) => void;
   onOffsetYPreview: (baseDoc: HoverCardDocument, at: number, offsetY: number) => void;
   onGestureCommit: () => void;
@@ -64,6 +66,8 @@ export function HoverCardStage({
   progressRef,
   controllerRef,
   onProgressSync,
+  onPlayingChange,
+  onSelectTrack,
   onResizePreview,
   onOffsetYPreview,
   onGestureCommit,
@@ -73,11 +77,13 @@ export function HoverCardStage({
   const descriptionRef = useRef<HTMLParagraphElement | null>(null);
   const hoverEnabledRef = useRef(hoverEnabled);
   const onProgressSyncRef = useRef(onProgressSync);
+  const onPlayingChangeRef = useRef(onPlayingChange);
   const dragRef = useRef<StageDragState | null>(null);
   const [activeDrag, setActiveDrag] = useState<string | null>(null);
 
   hoverEnabledRef.current = hoverEnabled;
   onProgressSyncRef.current = onProgressSync;
+  onPlayingChangeRef.current = onPlayingChange;
 
   const motionConfig = useMemo(() => toHoverMotionConfig(doc), [doc]);
   const currentSample = useMemo(
@@ -103,6 +109,8 @@ export function HoverCardStage({
     controllerRef.current = controller;
 
     let lastReported = progressRef.current;
+    let lastPlaying = controller.timeline.isActive();
+    onPlayingChangeRef.current?.(lastPlaying);
     const syncPlayhead = () => {
       const current = controller.getProgress();
       if (Math.abs(current - lastReported) > 0.0005) {
@@ -110,12 +118,18 @@ export function HoverCardStage({
         progressRef.current = current;
         onProgressSyncRef.current(current);
       }
+      const playing = controller.timeline.isActive();
+      if (playing !== lastPlaying) {
+        lastPlaying = playing;
+        onPlayingChangeRef.current?.(playing);
+      }
     };
 
     gsap.ticker.add(syncPlayhead);
 
     return () => {
       gsap.ticker.remove(syncPlayhead);
+      onPlayingChangeRef.current?.(false);
       if (controllerRef.current === controller) {
         controllerRef.current = null;
       }
@@ -290,6 +304,9 @@ export function HoverCardStage({
             tabIndex={0}
             aria-label="Hover card preview"
             data-hover-card="stage"
+            onClick={() => {
+              if (!hoverEnabled) onSelectTrack?.("growth");
+            }}
           >
             <img
               ref={imageRef}
@@ -302,6 +319,12 @@ export function HoverCardStage({
               className={`hover-card__description${!hoverEnabled && currentSample.isRevealed ? " cursor-ns-resize select-none" : ""}`}
               data-stage-drag="offsetY"
               title={!hoverEnabled ? "Drag vertically to auto-key description offset Y" : undefined}
+              onClick={(event) => {
+                if (!hoverEnabled) {
+                  event.stopPropagation();
+                  onSelectTrack?.("offsetY");
+                }
+              }}
               onPointerDown={beginDescriptionDrag}
               onPointerMove={handleDragMove}
               onPointerUp={endDrag}
