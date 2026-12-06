@@ -519,17 +519,15 @@ test.describe("Motion Studio E2E", () => {
       await page.mouse.wheel(0, 120);
       await page.keyboard.up("Alt");
     }
-    const panXAfterRight = Number(await camera.getAttribute("data-pan-x"));
-    const panYAfterRight = Number(await camera.getAttribute("data-pan-y"));
-    expect(panXAfterRight).toBeLessThan(initialPanX - 50);
-    expect(panYAfterRight).toBe(initialPanY);
+    await expect.poll(async () => Number(await camera.getAttribute("data-pan-x"))).toBeLessThan(initialPanX - 50);
+    expect(Number(await camera.getAttribute("data-pan-y"))).toBe(initialPanY);
 
     if (box) {
       await page.keyboard.down("Alt");
       await page.mouse.wheel(0, -120);
       await page.keyboard.up("Alt");
     }
-    expect(Number(await camera.getAttribute("data-pan-x"))).toBeCloseTo(initialPanX, 0);
+    await expect.poll(async () => Number(await camera.getAttribute("data-pan-x"))).toBeCloseTo(initialPanX, 0);
 
     // Shift + scroll vertically pans the canvas viewport (panY changes, panX stays unchanged)
     if (box) {
@@ -537,8 +535,7 @@ test.describe("Motion Studio E2E", () => {
       await page.mouse.wheel(0, 120);
       await page.keyboard.up("Shift");
     }
-    const panYAfterDown = Number(await camera.getAttribute("data-pan-y"));
-    expect(panYAfterDown).toBeLessThan(initialPanY - 50);
+    await expect.poll(async () => Number(await camera.getAttribute("data-pan-y"))).toBeLessThan(initialPanY - 50);
     expect(Number(await camera.getAttribute("data-pan-x"))).toBeCloseTo(initialPanX, 0);
 
     if (box) {
@@ -546,7 +543,7 @@ test.describe("Motion Studio E2E", () => {
       await page.mouse.wheel(0, -120);
       await page.keyboard.up("Shift");
     }
-    expect(Number(await camera.getAttribute("data-pan-y"))).toBeCloseTo(initialPanY, 0);
+    await expect.poll(async () => Number(await camera.getAttribute("data-pan-y"))).toBeCloseTo(initialPanY, 0);
 
     // Alt + scroll over timeline scrubs playhead left & right
     const timeline = page.getByLabel("Motion Timeline");
@@ -561,8 +558,7 @@ test.describe("Motion Studio E2E", () => {
       await page.mouse.wheel(0, 200);
       await page.keyboard.up("Alt");
     }
-    const scrubbedMs = parseInt(await playheadInput.inputValue(), 10);
-    expect(scrubbedMs).toBeGreaterThan(0);
+    await expect.poll(async () => parseInt(await playheadInput.inputValue(), 10)).toBeGreaterThan(0);
 
     // 2. Combined X/Y in Inspector and Timeline
     await page.getByRole("button", { name: "Badge Shape", exact: true }).click();
