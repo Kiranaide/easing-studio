@@ -5,6 +5,7 @@ import {
 } from "./hoverCard";
 import type { HoverMotionConfig } from "./hoverMotion";
 import hoverMotionRaw from "./hoverMotion?raw";
+import hoverMotionSamplerRaw from "./hoverMotionSampler?raw";
 
 export type HoverCardExportTargetId = "component" | "styles" | "motion";
 
@@ -52,10 +53,13 @@ export const HOVER_CARD_EXPORT_TARGETS: readonly [
     label: "hoverCardMotion.ts",
     filename: "hoverCardMotion.ts",
     language: "ts",
-    description: "Standalone GSAP motion module with embedded timings, replaceable without touching JSX or CSS.",
+    description:
+      "Self-contained GSAP motion module with embedded sampler math and authored tracks, replaceable without touching JSX or CSS.",
   },
 ] as const;
 
+const SAMPLER_IMPORT_START_MARKER = "// __HOVER_MOTION_SAMPLER_IMPORT_START__";
+const SAMPLER_IMPORT_END_MARKER = "// __HOVER_MOTION_SAMPLER_IMPORT_END__";
 const CONFIG_START_MARKER = "// __HOVER_MOTION_CONFIG_START__";
 const CONFIG_END_MARKER = "// __HOVER_MOTION_CONFIG_END__";
 
@@ -66,26 +70,54 @@ function toTsStringLiteral(value: string): string {
     .replace(/<\//g, "<\\/");
 }
 
-function formatMotionConfigBlock(config: HoverMotionConfig): string {
-  return [
-    "export const DEFAULT_HOVER_MOTION_CONFIG: HoverMotionConfig = {",
-    `  durationMs: ${config.durationMs},`,
-    `  gap: ${config.gap},`,
-    "  growth: {",
-    `    start: { width: ${config.growth.start.width}, height: ${config.growth.start.height} },`,
-    `    checkpoint: { width: ${config.growth.checkpoint.width}, height: ${config.growth.checkpoint.height}, at: ${config.growth.checkpoint.at} },`,
-    `    end: { width: ${config.growth.end.width}, height: ${config.growth.end.height} },`,
-    `    easeIn: ${toTsStringLiteral(config.growth.easeIn)},`,
-    `    easeOut: ${toTsStringLiteral(config.growth.easeOut)},`,
-    "  },",
-    "  reveal: {",
-    `    start: ${config.reveal.start},`,
-    `    end: ${config.reveal.end},`,
-    `    ease: ${toTsStringLiteral(config.reveal.ease)},`,
-    `    offsetY: ${config.reveal.offsetY},`,
-    "  },",
-    "};",
-  ].join("\n");
+function replaceMarkerBlock(
+  source: string,
+  startMarker: string,
+  endMarker: string,
+  replacement: string,
+  label: string,
+): string {
+  const startIdx = source.indexOf(startMarker);
+  const endIdx = source.indexOf(endMarker);
+  if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) {
+    throw new Error(`hoverMotion.ts is missing ${label} substitution markers.`);
+  }
+  const before = source.slice(0, startIdx);
+  const after = source.slice(endIdx + endMarker.length);
+  return `${before}${replacement}${after}`;
+}
+
+export function formatMotionConfigBlock(config: HoverMotionConfig): string {
+  const serialized = JSON.stringify(config, null, 2)
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029")
+    .replace(/<\//g, "<\\/");
+  return `export const DEFAULT_HOVER_MOTION_CONFIG: HoverMotionConfig = ${serialized};`;
+}
+
+export function assembleHoverCardMotionSource(
+  config: HoverMotionConfig,
+  motionSource: string,
+  samplerSource: string,
+): string {
+  const normalizedMotion = motionSource.replace(/\r\n/g, "\n");
+  const normalizedSampler = samplerSource.replace(/\r\n/g, "\n").trimEnd();
+
+  const withSampler = replaceMarkerBlock(
+    normalizedMotion,
+    SAMPLER_IMPORT_START_MARKER,
+    SAMPLER_IMPORT_END_MARKER,
+    normalizedSampler,
+    "sampler import",
+  );
+
+  return replaceMarkerBlock(
+    withSampler,
+    CONFIG_START_MARKER,
+    CONFIG_END_MARKER,
+    formatMotionConfigBlock(config),
+    "config",
+  );
 }
 
 export function generateHoverCardComponentSource(doc: HoverCardDocument): string {
@@ -169,7 +201,7 @@ export function generateHoverCardComponentSource(doc: HoverCardDocument): string
 
 export function generateHoverCardCssSource(doc: HoverCardDocument): string {
   const normalized = normalizeHoverCardDocument(doc);
-  const { start } = normalized.growth;
+  const start = normalized.growth[0] ?? { width: 220, height: 220 };
   const { padding, borderRadius } = normalized.style;
 
   return [
@@ -247,19 +279,7 @@ export function generateHoverCardCssSource(doc: HoverCardDocument): string {
 
 export function generateHoverCardMotionSource(doc: HoverCardDocument): string {
   const config = toHoverMotionConfig(doc);
-  const normalizedRaw = hoverMotionRaw.replace(/\r\n/g, "\n");
-  const startIdx = normalizedRaw.indexOf(CONFIG_START_MARKER);
-  const endIdx = normalizedRaw.indexOf(CONFIG_END_MARKER);
-
-  if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) {
-    throw new Error("hoverMotion.ts is missing config substitution markers.");
-  }
-
-  const before = normalizedRaw.slice(0, startIdx);
-  const after = normalizedRaw.slice(endIdx + CONFIG_END_MARKER.length);
-  const configBlock = formatMotionConfigBlock(config);
-
-  return `${before}${configBlock}${after}`;
+  return assembleHoverCardMotionSource(config, hoverMotionRaw, hoverMotionSamplerRaw);
 }
 
 export function exportHoverCard(doc: HoverCardDocument): HoverCardExportBundle {

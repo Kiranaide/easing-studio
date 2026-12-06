@@ -1,37 +1,12 @@
 import gsap from "gsap";
-
-export interface HoverMotionSize {
-  width: number;
-  height: number;
-}
-
-export interface HoverMotionGrowthCheckpoint extends HoverMotionSize {
-  /** Normalized playhead time in (0, 1) where the card reaches the middle checkpoint. */
-  at: number;
-}
-
-export interface HoverMotionConfig {
-  /** Total timeline duration in milliseconds. */
-  durationMs: number;
-  /** Gap in pixels between image and description once revealed. */
-  gap: number;
-  growth: {
-    start: HoverMotionSize;
-    checkpoint: HoverMotionGrowthCheckpoint;
-    end: HoverMotionSize;
-    easeIn: string;
-    easeOut: string;
-  };
-  reveal: {
-    /** Normalized playhead time in [0, 1) when description reveal starts. */
-    start: number;
-    /** Normalized playhead time in (0, 1] when description reveal finishes. */
-    end: number;
-    ease: string;
-    /** Vertical slide-in offset in pixels at reveal start. */
-    offsetY: number;
-  };
-}
+// __HOVER_MOTION_SAMPLER_IMPORT_START__
+import {
+  sampleHoverMotion,
+  sanitizeHoverMotionConfig,
+  type HoverMotionConfig,
+} from "./hoverMotionSampler";
+export * from "./hoverMotionSampler";
+// __HOVER_MOTION_SAMPLER_IMPORT_END__
 
 export interface HoverMotionTargets {
   card: HTMLElement;
@@ -63,122 +38,92 @@ export interface HoverMotionController {
 // __HOVER_MOTION_CONFIG_START__
 export const DEFAULT_HOVER_MOTION_CONFIG: HoverMotionConfig = {
   durationMs: 650,
-  gap: 14,
-  growth: {
-    start: { width: 220, height: 220 },
-    checkpoint: { width: 304, height: 256, at: 0.45 },
-    end: { width: 360, height: 340 },
-    easeIn: "power2.out",
-    easeOut: "power3.out",
-  },
+  growth: [
+    {
+      id: "g-start",
+      at: 0,
+      width: 220,
+      height: 220,
+      curve: { kind: "gsap", ease: "power2.out" },
+    },
+    {
+      id: "g-mid",
+      at: 0.45,
+      width: 304,
+      height: 256,
+      curve: { kind: "gsap", ease: "power3.out" },
+    },
+    {
+      id: "g-end",
+      at: 1,
+      width: 360,
+      height: 340,
+    },
+  ],
   reveal: {
     start: 0.55,
     end: 0.95,
-    ease: "power2.out",
-    offsetY: 12,
+    tracks: {
+      opacity: [
+        {
+          id: "opacity-start",
+          at: 0,
+          value: 0,
+          curve: { kind: "gsap", ease: "power2.out" },
+        },
+        {
+          id: "opacity-end",
+          at: 1,
+          value: 1,
+        },
+      ],
+      offsetY: [
+        {
+          id: "offsetY-start",
+          at: 0,
+          value: 12,
+          curve: { kind: "gsap", ease: "power2.out" },
+        },
+        {
+          id: "offsetY-end",
+          at: 1,
+          value: 0,
+        },
+      ],
+      revealHeight: [
+        {
+          id: "revealHeight-start",
+          at: 0,
+          value: 0,
+          curve: { kind: "gsap", ease: "power2.out" },
+        },
+        {
+          id: "revealHeight-end",
+          at: 1,
+          value: 1,
+        },
+      ],
+      gap: [
+        {
+          id: "gap-start",
+          at: 0,
+          value: 0,
+          curve: { kind: "gsap", ease: "power2.out" },
+        },
+        {
+          id: "gap-end",
+          at: 1,
+          value: 14,
+        },
+      ],
+    },
   },
 };
 // __HOVER_MOTION_CONFIG_END__
 
-const MIN_DURATION_MS = 150;
-const MAX_DURATION_MS = 5000;
-const MIN_DIMENSION_PX = 120;
-const MAX_DIMENSION_PX = 720;
-const MIN_CHECKPOINT_AT = 0.05;
-const MAX_CHECKPOINT_AT = 0.95;
-const MIN_REVEAL_SPAN = 0.05;
-const MAX_GAP_PX = 40;
-const MAX_OFFSET_Y_PX = 48;
-
-function clamp(value: number, min: number, max: number, fallback: number): number {
-  if (!Number.isFinite(value)) return fallback;
-  return Math.min(max, Math.max(min, value));
-}
-
-function normalizeEase(value: string, fallback: string): string {
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : fallback;
-}
-
-function sanitizeMotionConfig(config: HoverMotionConfig): HoverMotionConfig {
-  const durationMs = Math.round(
-    clamp(config.durationMs, MIN_DURATION_MS, MAX_DURATION_MS, DEFAULT_HOVER_MOTION_CONFIG.durationMs),
-  );
-  const gap = Math.round(clamp(config.gap, 0, MAX_GAP_PX, DEFAULT_HOVER_MOTION_CONFIG.gap));
-
-  const startWidth = Math.round(
-    clamp(config.growth.start.width, MIN_DIMENSION_PX, MAX_DIMENSION_PX, DEFAULT_HOVER_MOTION_CONFIG.growth.start.width),
-  );
-  const startHeight = Math.round(
-    clamp(
-      config.growth.start.height,
-      MIN_DIMENSION_PX,
-      MAX_DIMENSION_PX,
-      DEFAULT_HOVER_MOTION_CONFIG.growth.start.height,
-    ),
-  );
-  const checkpointWidth = Math.round(
-    clamp(
-      config.growth.checkpoint.width,
-      MIN_DIMENSION_PX,
-      MAX_DIMENSION_PX,
-      DEFAULT_HOVER_MOTION_CONFIG.growth.checkpoint.width,
-    ),
-  );
-  const checkpointHeight = Math.round(
-    clamp(
-      config.growth.checkpoint.height,
-      MIN_DIMENSION_PX,
-      MAX_DIMENSION_PX,
-      DEFAULT_HOVER_MOTION_CONFIG.growth.checkpoint.height,
-    ),
-  );
-  const checkpointAt = +clamp(
-    config.growth.checkpoint.at,
-    MIN_CHECKPOINT_AT,
-    MAX_CHECKPOINT_AT,
-    DEFAULT_HOVER_MOTION_CONFIG.growth.checkpoint.at,
-  ).toFixed(3);
-  const endWidth = Math.round(
-    clamp(config.growth.end.width, MIN_DIMENSION_PX, MAX_DIMENSION_PX, DEFAULT_HOVER_MOTION_CONFIG.growth.end.width),
-  );
-  const endHeight = Math.round(
-    clamp(config.growth.end.height, MIN_DIMENSION_PX, MAX_DIMENSION_PX, DEFAULT_HOVER_MOTION_CONFIG.growth.end.height),
-  );
-
-  const revealStart = +clamp(
-    config.reveal.start,
-    0,
-    1 - MIN_REVEAL_SPAN,
-    DEFAULT_HOVER_MOTION_CONFIG.reveal.start,
-  ).toFixed(3);
-  const revealEnd = +clamp(
-    config.reveal.end,
-    Math.min(1, revealStart + MIN_REVEAL_SPAN),
-    1,
-    Math.max(revealStart + MIN_REVEAL_SPAN, DEFAULT_HOVER_MOTION_CONFIG.reveal.end),
-  ).toFixed(3);
-  const offsetY = Math.round(
-    clamp(config.reveal.offsetY, 0, MAX_OFFSET_Y_PX, DEFAULT_HOVER_MOTION_CONFIG.reveal.offsetY),
-  );
-
-  return {
-    durationMs,
-    gap,
-    growth: {
-      start: { width: startWidth, height: startHeight },
-      checkpoint: { width: checkpointWidth, height: checkpointHeight, at: checkpointAt },
-      end: { width: endWidth, height: endHeight },
-      easeIn: normalizeEase(config.growth.easeIn, DEFAULT_HOVER_MOTION_CONFIG.growth.easeIn),
-      easeOut: normalizeEase(config.growth.easeOut, DEFAULT_HOVER_MOTION_CONFIG.growth.easeOut),
-    },
-    reveal: {
-      start: revealStart,
-      end: revealEnd,
-      ease: normalizeEase(config.reveal.ease, DEFAULT_HOVER_MOTION_CONFIG.reveal.ease),
-      offsetY,
-    },
-  };
+function clampProgress(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.min(1, Math.max(0, value));
 }
 
 function matchesFocusVisible(el: HTMLElement): boolean {
@@ -195,30 +140,47 @@ export function createHoverMotion(
   options: HoverMotionOptions = {},
 ): HoverMotionController {
   const { card, image, description } = targets;
-  const resolved = sanitizeMotionConfig(config);
+  const resolved = sanitizeHoverMotionConfig(config);
   const hoverTarget = options.hoverTarget ?? card;
-  const initialProgress = clamp(options.initialProgress ?? 0, 0, 1, 0);
-
+  const initialProgress = clampProgress(options.initialProgress ?? 0);
   const durationSec = resolved.durationMs / 1000;
-  const seg1Duration = durationSec * resolved.growth.checkpoint.at;
-  const seg2Duration = durationSec * (1 - resolved.growth.checkpoint.at);
-  const revealStartSec = durationSec * resolved.reveal.start;
-  const revealDuration = durationSec * (resolved.reveal.end - resolved.reveal.start);
+
+  const parsedEaseCache = new Map<string, (u: number) => number>();
+  const gsapFallbackEval = (ease: string, u: number): number => {
+    let fn = parsedEaseCache.get(ease);
+    if (!fn) {
+      try {
+        const parsed = gsap.parseEase(ease);
+        fn = typeof parsed === "function" ? parsed : (v: number) => v;
+      } catch {
+        fn = (v: number) => v;
+      }
+      parsedEaseCache.set(ease, fn);
+    }
+    return fn(u);
+  };
 
   let disposed = false;
   let timeline!: gsap.core.Timeline;
+  const proxy = { progress: initialProgress };
 
-  const syncDescriptionInteractivity = () => {
-    const revealed = timeline.progress() > resolved.reveal.start + 0.01;
-    description.style.pointerEvents = revealed ? "auto" : "none";
+  const applySample = (progress: number) => {
+    const sample = sampleHoverMotion(resolved, progress, gsapFallbackEval);
+    card.style.width = `${+sample.width.toFixed(2)}px`;
+    card.style.height = `${+sample.height.toFixed(2)}px`;
+
+    const naturalHeight = description.scrollHeight;
+    const revealedHeight = sample.revealHeight <= 0.0005 ? 0 : naturalHeight * sample.revealHeight;
+
+    description.style.height = `${+revealedHeight.toFixed(2)}px`;
+    description.style.marginTop = `${+sample.gap.toFixed(2)}px`;
+    description.style.opacity = `${+sample.opacity.toFixed(4)}`;
+    description.style.transform = `translate3d(0, ${+sample.offsetY.toFixed(2)}px, 0)`;
+    description.style.pointerEvents = sample.isRevealed ? "auto" : "none";
   };
 
   const ctx = gsap.context(() => {
-    // Establish deterministic rest state before constructing tweens so initial paint
-    // and rapid reversals to progress 0 never flash description content.
     gsap.set(card, {
-      width: resolved.growth.start.width,
-      height: resolved.growth.start.height,
       overflow: "hidden",
       boxSizing: "border-box",
     });
@@ -228,66 +190,31 @@ export function createHoverMotion(
     });
 
     gsap.set(description, {
-      height: 0,
-      marginTop: 0,
-      opacity: 0,
-      y: resolved.reveal.offsetY,
       overflow: "hidden",
-      pointerEvents: "none",
     });
 
     timeline = gsap.timeline({
       paused: true,
-      onUpdate: syncDescriptionInteractivity,
+      onUpdate: () => {
+        applySample(proxy.progress);
+      },
     });
 
-    timeline.to(
-      card,
+    timeline.fromTo(
+      proxy,
+      { progress: 0 },
       {
-        width: resolved.growth.checkpoint.width,
-        height: resolved.growth.checkpoint.height,
-        duration: seg1Duration,
-        ease: resolved.growth.easeIn,
+        progress: 1,
+        duration: durationSec,
+        ease: "none",
       },
       0,
     );
-
-    timeline.to(
-      card,
-      {
-        width: resolved.growth.end.width,
-        height: resolved.growth.end.height,
-        duration: seg2Duration,
-        ease: resolved.growth.easeOut,
-      },
-      seg1Duration,
-    );
-
-    timeline.fromTo(
-      description,
-      {
-        height: 0,
-        marginTop: 0,
-        opacity: 0,
-        y: resolved.reveal.offsetY,
-      },
-      {
-        height: "auto",
-        marginTop: resolved.gap,
-        opacity: 1,
-        y: 0,
-        duration: revealDuration,
-        ease: resolved.reveal.ease,
-        immediateRender: false,
-      },
-      revealStartSec,
-    );
   });
 
-  if (initialProgress > 0) {
-    timeline.progress(initialProgress);
-  }
-  syncDescriptionInteractivity();
+  timeline.progress(initialProgress);
+  proxy.progress = initialProgress;
+  applySample(initialProgress);
 
   let hoverCleanup: (() => void) | null = null;
   let isHovered = false;
@@ -310,10 +237,11 @@ export function createHoverMotion(
 
   const seekProgress = (progress: number) => {
     if (disposed) return;
-    const clamped = clamp(progress, 0, 1, 0);
+    const clamped = clampProgress(progress);
     timeline.pause();
     timeline.progress(clamped);
-    syncDescriptionInteractivity();
+    proxy.progress = clamped;
+    applySample(clamped);
   };
 
   const getProgress = (): number => {
@@ -385,6 +313,13 @@ export function createHoverMotion(
     disposed = true;
     detachHover();
     ctx.revert();
+    card.style.width = "";
+    card.style.height = "";
+    description.style.height = "";
+    description.style.marginTop = "";
+    description.style.opacity = "";
+    description.style.transform = "";
+    description.style.pointerEvents = "";
   };
 
   return {

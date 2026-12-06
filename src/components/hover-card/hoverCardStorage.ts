@@ -2,25 +2,29 @@ import {
   DEFAULT_HOVER_CARD_DOCUMENT,
   normalizeHoverCardDocument,
   type HoverCardDocument,
+  type LegacyHoverCardDocument,
 } from "./hoverCard";
 
 export const HOVER_CARD_STORAGE_KEY = "easing-studio.hover-card.v1";
-const STORAGE_VERSION = 1;
+const LEGACY_STORAGE_VERSION = 1;
+const STORAGE_VERSION = 2;
 
 interface StoredHoverCardPayload {
   version: number;
-  document: Partial<HoverCardDocument>;
+  document: Partial<HoverCardDocument> | LegacyHoverCardDocument;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseStoredDocument(raw: string): HoverCardDocument | null {
+export function parseStoredHoverCardPayload(raw: string): HoverCardDocument | null {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed)) return null;
-    if (parsed.version !== STORAGE_VERSION) return null;
+    if (parsed.version !== STORAGE_VERSION && parsed.version !== LEGACY_STORAGE_VERSION) {
+      return null;
+    }
     if (!isRecord(parsed.document)) return null;
     const payload = parsed as unknown as StoredHoverCardPayload;
     return normalizeHoverCardDocument(payload.document);
@@ -36,7 +40,7 @@ export function loadHoverCardDocument(): HoverCardDocument {
   try {
     const raw = window.localStorage.getItem(HOVER_CARD_STORAGE_KEY);
     if (!raw) return normalizeHoverCardDocument(DEFAULT_HOVER_CARD_DOCUMENT);
-    return parseStoredDocument(raw) ?? normalizeHoverCardDocument(DEFAULT_HOVER_CARD_DOCUMENT);
+    return parseStoredHoverCardPayload(raw) ?? normalizeHoverCardDocument(DEFAULT_HOVER_CARD_DOCUMENT);
   } catch {
     return normalizeHoverCardDocument(DEFAULT_HOVER_CARD_DOCUMENT);
   }

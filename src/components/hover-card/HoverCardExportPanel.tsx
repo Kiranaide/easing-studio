@@ -60,7 +60,7 @@ export function HoverCardExportPanel({ bundle, onStatus }: HoverCardExportPanelP
 
   const activeFile = bundle.filesById[activeId];
 
-  const handleCopyFile = async (file: HoverCardExportFile, tag = file.id) => {
+  const handleCopyFile = async (file: HoverCardExportFile, tag: string = file.id) => {
     const ok = await copyTextToClipboard(file.content);
     if (ok) {
       setCopiedId(tag);

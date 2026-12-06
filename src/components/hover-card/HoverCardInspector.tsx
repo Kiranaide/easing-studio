@@ -1,24 +1,62 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
+import { CurveEditor } from "../CurveEditor";
+import { PRESETS, addPoint, flip, type Curve } from "../easing";
 import {
   DEFAULT_HOVER_CARD_IMAGE_SRC,
   HOVER_CARD_EASE_OPTIONS,
   HOVER_CARD_LIMITS,
+  HOVER_CARD_TRACK_META,
+  editorCurveToHoverCurve,
+  formatCurveSummary,
+  hoverCurveToEditorCurve,
+  revealRelativeToGlobalTime,
+  toHoverMotionConfig,
   type HoverCardDocument,
+  type HoverCardRevealTrackId,
+  type HoverCardSize,
+  type HoverCardTrackId,
 } from "./hoverCard";
+import type { HoverCardSelection } from "./hoverCardHistory";
+import { sampleHoverMotion, type HoverMotionCurve } from "./hoverMotion";
 
 export interface HoverCardInspectorProps {
   doc: HoverCardDocument;
-  onUpdate: (updater: (prev: HoverCardDocument) => HoverCardDocument) => void;
+  playhead: number;
+  selection: HoverCardSelection;
+  onUpdateDiscrete: (updater: (prev: HoverCardDocument) => HoverCardDocument) => void;
+  onPreviewCurve: (
+    track: HoverCardTrackId,
+    startKeyframeId: string,
+    curve: HoverMotionCurve,
+  ) => void;
+  onCommitCurve: (
+    track: HoverCardTrackId,
+    startKeyframeId: string,
+    curve: HoverMotionCurve,
+  ) => void;
+  onAutoKeyGrowth: (patch: Partial<HoverCardSize>) => void;
+  onAutoKeyReveal: (track: HoverCardRevealTrackId, value: number) => void;
+  onUpdateGrowthKeyframe: (keyframeId: string, patch: Partial<HoverCardSize>) => void;
+  onUpdateRevealKeyframe: (
+    track: HoverCardRevealTrackId,
+    keyframeId: string,
+    value: number,
+  ) => void;
+  onMoveKeyframeCommit: (track: HoverCardTrackId, keyframeId: string, nextAt: number) => void;
+  onDeleteKeyframe: (track: HoverCardTrackId, keyframeId: string) => void;
   onReset: () => void;
 }
 
 const inputClass =
-  "w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-mono text-xs text-zinc-900 transition-colors duration-150 placeholder:text-zinc-400 hover:border-zinc-300 focus:border-pink-500 focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-500/25 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:border-zinc-700 dark:focus:border-pink-500";
+  "w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-mono text-xs text-zinc-900 transition-colors duration-150 placeholder:text-zinc-400 hover:border-zinc-300 focus:border-pink-500 focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-500/25 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:border-zinc-700 dark:focus:border-pink-500";
 
 const textInputClass =
   "w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-900 transition-colors duration-150 placeholder:text-zinc-400 hover:border-zinc-300 focus:border-pink-500 focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-pink-500/25 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100 dark:hover:border-zinc-700 dark:focus:border-pink-500";
 
 const labelClass = "block text-[11px] font-medium text-zinc-600 dark:text-zinc-400";
+
+const smallBtnClass =
+  "inline-flex cursor-pointer items-center justify-center rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 focus-visible:outline-2 focus-visible:outline-pink-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:bg-zinc-800";
 
 interface NumericFieldProps {
   label: string;
@@ -27,6 +65,7 @@ interface NumericFieldProps {
   max: number;
   step?: number;
   suffix?: string;
+  disabled?: boolean;
   onCommit: (next: number) => void;
 }
 
@@ -37,6 +76,7 @@ function NumericField({
   max,
   step = 1,
   suffix,
+  disabled = false,
   onCommit,
 }: NumericFieldProps) {
   const id = useId();
@@ -48,6 +88,17 @@ function NumericField({
       setDraft(String(value));
     }
   }, [value, focused]);
+
+  const commitDraft = () => {
+    const parsed = Number(draft);
+    if (draft.trim() !== "" && Number.isFinite(parsed)) {
+      if (parsed !== value) {
+        onCommit(parsed);
+      }
+    } else {
+      setDraft(String(value));
+    }
+  };
 
   return (
     <div className="space-y-1">
@@ -61,24 +112,24 @@ function NumericField({
           min={min}
           max={max}
           step={step}
+          disabled={disabled}
           value={draft}
           onFocus={() => setFocused(true)}
           onChange={(event) => {
             const raw = event.target.value;
             setDraft(raw);
-            if (raw.trim() === "") return;
-            const parsed = Number(raw);
-            if (Number.isFinite(parsed)) {
-              onCommit(parsed);
-            }
           }}
           onBlur={() => {
             setFocused(false);
-            const parsed = Number(draft);
-            if (draft.trim() !== "" && Number.isFinite(parsed)) {
-              onCommit(parsed);
-            } else {
+            commitDraft();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              commitDraft();
+              (event.currentTarget as HTMLInputElement).blur();
+            } else if (event.key === "Escape") {
               setDraft(String(value));
+              (event.currentTarget as HTMLInputElement).blur();
             }
           }}
           className={suffix ? `${inputClass} pr-8` : inputClass}
@@ -96,42 +147,25 @@ function NumericField({
   );
 }
 
-interface EaseSelectProps {
-  label: string;
-  value: string;
-  onChange: (ease: string) => void;
-}
-
-function EaseSelect({ label, value, onChange }: EaseSelectProps) {
-  const id = useId();
-  const hasOption = HOVER_CARD_EASE_OPTIONS.some((opt) => opt.value === value);
-
-  return (
-    <div className="space-y-1">
-      <label htmlFor={id} className={labelClass}>
-        {label}
-      </label>
-      <select
-        id={id}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className={textInputClass}
-      >
-        {!hasOption ? <option value={value}>{value}</option> : null}
-        {HOVER_CARD_EASE_OPTIONS.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-}
-
-export function HoverCardInspector({ doc, onUpdate, onReset }: HoverCardInspectorProps) {
+export function HoverCardInspector({
+  doc,
+  playhead,
+  selection,
+  onUpdateDiscrete,
+  onPreviewCurve,
+  onCommitCurve,
+  onAutoKeyGrowth,
+  onAutoKeyReveal,
+  onUpdateGrowthKeyframe,
+  onUpdateRevealKeyframe,
+  onMoveKeyframeCommit,
+  onDeleteKeyframe,
+  onReset,
+}: HoverCardInspectorProps) {
   const imageUrlId = useId();
   const imageAltId = useId();
   const descriptionId = useId();
+  const presetSelectId = useId();
 
   const isDefaultImage = doc.content.imageSrc === DEFAULT_HOVER_CARD_IMAGE_SRC;
   const [imageUrlDraft, setImageUrlDraft] = useState(isDefaultImage ? "" : doc.content.imageSrc);
@@ -139,6 +173,95 @@ export function HoverCardInspector({ doc, onUpdate, onReset }: HoverCardInspecto
   useEffect(() => {
     setImageUrlDraft(doc.content.imageSrc === DEFAULT_HOVER_CARD_IMAGE_SRC ? "" : doc.content.imageSrc);
   }, [doc.content.imageSrc]);
+
+  const currentSample = useMemo(
+    () => sampleHoverMotion(toHoverMotionConfig(doc), playhead),
+    [doc, playhead],
+  );
+
+  // Resolve active selection details
+  const selectedInterval = useMemo(() => {
+    if (selection?.kind !== "interval") return null;
+    if (selection.track === "growth") {
+      const idx = doc.growth.findIndex((kf) => kf.id === selection.startKeyframeId);
+      if (idx === -1 || idx >= doc.growth.length - 1) return null;
+      const startKf = doc.growth[idx];
+      const endKf = doc.growth[idx + 1];
+      return {
+        track: "growth" as const,
+        startKeyframeId: startKf.id,
+        startPct: Math.round(startKf.at * 100),
+        endPct: Math.round(endKf.at * 100),
+        curve: startKf.curve,
+        hasSlice: Boolean(startKf.slice),
+      };
+    }
+    const track = doc.reveal.tracks[selection.track];
+    const idx = track.findIndex((kf) => kf.id === selection.startKeyframeId);
+    if (idx === -1 || idx >= track.length - 1) return null;
+    const startKf = track[idx];
+    const endKf = track[idx + 1];
+    return {
+      track: selection.track,
+      startKeyframeId: startKf.id,
+      startPct: Math.round(revealRelativeToGlobalTime(doc.reveal, startKf.at) * 100),
+      endPct: Math.round(revealRelativeToGlobalTime(doc.reveal, endKf.at) * 100),
+      curve: startKf.curve,
+      hasSlice: Boolean(startKf.slice),
+    };
+  }, [doc, selection]);
+
+  const selectedKeyframe = useMemo(() => {
+    if (selection?.kind !== "keyframe") return null;
+    if (selection.track === "growth") {
+      const idx = doc.growth.findIndex((kf) => kf.id === selection.keyframeId);
+      if (idx === -1) return null;
+      const kf = doc.growth[idx];
+      return {
+        track: "growth" as const,
+        index: idx,
+        isEndpoint: idx === 0 || idx === doc.growth.length - 1,
+        kf,
+      };
+    }
+    const track = doc.reveal.tracks[selection.track];
+    const idx = track.findIndex((kf) => kf.id === selection.keyframeId);
+    if (idx === -1) return null;
+    const kf = track[idx];
+    return {
+      track: selection.track,
+      index: idx,
+      isEndpoint: idx === 0 || idx === track.length - 1,
+      kf,
+    };
+  }, [doc, selection]);
+
+  const editorCurve: Curve | null = useMemo(
+    () => (selectedInterval ? hoverCurveToEditorCurve(selectedInterval.curve) : null),
+    [selectedInterval],
+  );
+
+  const handlePresetChange = (value: string) => {
+    if (!selectedInterval || !value) return;
+    if (value.startsWith("gsap:")) {
+      const ease = value.slice(5);
+      onCommitCurve(selectedInterval.track, selectedInterval.startKeyframeId, {
+        kind: "gsap",
+        ease,
+      });
+      return;
+    }
+    if (value.startsWith("bezier:")) {
+      const name = value.slice(7);
+      const preset = PRESETS.find((p) => p.name === name);
+      if (!preset) return;
+      onCommitCurve(
+        selectedInterval.track,
+        selectedInterval.startKeyframeId,
+        editorCurveToHoverCurve(preset.curve, preset.name),
+      );
+    }
+  };
 
   return (
     <section
@@ -162,208 +285,354 @@ export function HoverCardInspector({ doc, onUpdate, onReset }: HoverCardInspecto
       </header>
 
       <div className="flex-1 space-y-5 overflow-y-auto p-4">
-        {/* Timing & Growth */}
+        {/* Selected Interval Curve Editor */}
+        {selectedInterval && editorCurve ? (
+          <fieldset className="space-y-3 rounded-xl border border-pink-500/30 bg-pink-500/[0.03] p-3 dark:border-pink-400/25 dark:bg-pink-500/[0.04]">
+            <div className="flex items-center justify-between gap-2">
+              <legend className="text-xs font-semibold tracking-wide text-zinc-900 uppercase dark:text-zinc-100">
+                {HOVER_CARD_TRACK_META[selectedInterval.track].label} Interval Curve
+              </legend>
+              <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                {selectedInterval.startPct}% → {selectedInterval.endPct}%
+              </span>
+            </div>
+
+            {selectedInterval.hasSlice ? (
+              <p className="rounded-md bg-amber-500/10 px-2 py-1 text-[11px] text-amber-800 dark:text-amber-300">
+                Preserved split slice active for exact playback. Edit the curve or pick a preset to override.
+              </p>
+            ) : null}
+
+            <div className="h-44 w-full overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
+              <CurveEditor
+                curve={editorCurve}
+                onChange={(next) =>
+                  onPreviewCurve(
+                    selectedInterval.track,
+                    selectedInterval.startKeyframeId,
+                    editorCurveToHoverCurve(next),
+                  )
+                }
+                onCommit={(next) =>
+                  onCommitCurve(
+                    selectedInterval.track,
+                    selectedInterval.startKeyframeId,
+                    editorCurveToHoverCurve(next),
+                  )
+                }
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onCommitCurve(
+                      selectedInterval.track,
+                      selectedInterval.startKeyframeId,
+                      editorCurveToHoverCurve(addPoint(editorCurve)),
+                    )
+                  }
+                  className={smallBtnClass}
+                >
+                  + Anchor
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onCommitCurve(
+                      selectedInterval.track,
+                      selectedInterval.startKeyframeId,
+                      editorCurveToHoverCurve(flip(editorCurve)),
+                    )
+                  }
+                  className={smallBtnClass}
+                >
+                  Flip
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <label htmlFor={presetSelectId} className="sr-only">
+                  Curve preset
+                </label>
+                <select
+                  id={presetSelectId}
+                  value={
+                    selectedInterval.curve?.kind === "gsap"
+                      ? `gsap:${selectedInterval.curve.ease}`
+                      : selectedInterval.curve?.preset
+                        ? `bezier:${selectedInterval.curve.preset}`
+                        : ""
+                  }
+                  onChange={(e) => handlePresetChange(e.target.value)}
+                  className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-800 focus:border-pink-500 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
+                >
+                  <option value="" disabled>
+                    {formatCurveSummary(selectedInterval.curve)}
+                  </option>
+                  <optgroup label="Curve Presets">
+                    {PRESETS.map((p) => (
+                      <option key={p.name} value={`bezier:${p.name}`}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="GSAP Presets">
+                    {HOVER_CARD_EASE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={`gsap:${opt.value}`}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </div>
+            </div>
+
+            <p className="text-[10px] text-zinc-500 dark:text-zinc-400">
+              Double-click graph to add anchor · right-click interior anchor to delete.
+              {HOVER_CARD_TRACK_META[selectedInterval.track].bounded01
+                ? " Output is clamped to [0, 1] for this track."
+                : " Overshoot outside [0, 1] is supported."}
+            </p>
+          </fieldset>
+        ) : null}
+
+        {/* Selected Keyframe Editor */}
+        {selectedKeyframe ? (
+          <fieldset className="space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/60 p-3 dark:border-zinc-800 dark:bg-zinc-950/50">
+            <div className="flex items-center justify-between gap-2">
+              <legend className="text-xs font-semibold tracking-wide text-zinc-900 uppercase dark:text-zinc-100">
+                Selected {HOVER_CARD_TRACK_META[selectedKeyframe.track].label} Keyframe
+              </legend>
+              {!selectedKeyframe.isEndpoint ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onDeleteKeyframe(selectedKeyframe.track, selectedKeyframe.kf.id)
+                  }
+                  className="cursor-pointer rounded-md border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium text-rose-700 hover:bg-rose-500/20 focus-visible:outline-2 focus-visible:outline-rose-500 dark:text-rose-300"
+                >
+                  Delete keyframe
+                </button>
+              ) : (
+                <span className="rounded bg-zinc-200/70 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">
+                  Fixed endpoint
+                </span>
+              )}
+            </div>
+
+            {selectedKeyframe.track === "growth" ? (
+              <div className="grid grid-cols-3 gap-2">
+                <NumericField
+                  label="Time"
+                  value={Math.round(selectedKeyframe.kf.at * 100)}
+                  min={1}
+                  max={99}
+                  step={1}
+                  suffix="%"
+                  disabled={selectedKeyframe.isEndpoint}
+                  onCommit={(pct) =>
+                    onMoveKeyframeCommit("growth", selectedKeyframe.kf.id, pct / 100)
+                  }
+                />
+                <NumericField
+                  label="Width"
+                  value={selectedKeyframe.kf.width}
+                  min={HOVER_CARD_LIMITS.width.min}
+                  max={HOVER_CARD_LIMITS.width.max}
+                  step={HOVER_CARD_LIMITS.width.step}
+                  suffix="px"
+                  onCommit={(width) =>
+                    onUpdateGrowthKeyframe(selectedKeyframe.kf.id, { width })
+                  }
+                />
+                <NumericField
+                  label="Height"
+                  value={selectedKeyframe.kf.height}
+                  min={HOVER_CARD_LIMITS.height.min}
+                  max={HOVER_CARD_LIMITS.height.max}
+                  step={HOVER_CARD_LIMITS.height.step}
+                  suffix="px"
+                  onCommit={(height) =>
+                    onUpdateGrowthKeyframe(selectedKeyframe.kf.id, { height })
+                  }
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5">
+                <NumericField
+                  label="Reveal rel. time"
+                  value={Math.round(selectedKeyframe.kf.at * 100)}
+                  min={1}
+                  max={99}
+                  step={1}
+                  suffix="%"
+                  disabled={selectedKeyframe.isEndpoint}
+                  onCommit={(pct) =>
+                    onMoveKeyframeCommit(
+                      selectedKeyframe.track,
+                      selectedKeyframe.kf.id,
+                      pct / 100,
+                    )
+                  }
+                />
+                {selectedKeyframe.track === "revealHeight" ? (
+                  <NumericField
+                    label="Reveal Height"
+                    value={Math.round(selectedKeyframe.kf.value * 100)}
+                    min={0}
+                    max={100}
+                    step={1}
+                    suffix="%"
+                    onCommit={(pct) =>
+                      onUpdateRevealKeyframe(
+                        "revealHeight",
+                        selectedKeyframe.kf.id,
+                        pct / 100,
+                      )
+                    }
+                  />
+                ) : (
+                  <NumericField
+                    label={HOVER_CARD_TRACK_META[selectedKeyframe.track].label}
+                    value={selectedKeyframe.kf.value}
+                    min={HOVER_CARD_TRACK_META[selectedKeyframe.track].min}
+                    max={HOVER_CARD_TRACK_META[selectedKeyframe.track].max}
+                    step={HOVER_CARD_TRACK_META[selectedKeyframe.track].step}
+                    suffix={HOVER_CARD_TRACK_META[selectedKeyframe.track].unit || undefined}
+                    onCommit={(val) =>
+                      onUpdateRevealKeyframe(
+                        selectedKeyframe.track,
+                        selectedKeyframe.kf.id,
+                        val,
+                      )
+                    }
+                  />
+                )}
+              </div>
+            )}
+          </fieldset>
+        ) : null}
+
+        {/* Current Playhead Auto-Key Values (always editable, including when description is hidden) */}
         <fieldset className="space-y-3">
-          <legend className="text-xs font-semibold tracking-wide text-zinc-900 uppercase dark:text-zinc-100">
-            Timing &amp; Growth
-          </legend>
+          <div className="flex items-center justify-between gap-2">
+            <legend className="text-xs font-semibold tracking-wide text-zinc-900 uppercase dark:text-zinc-100">
+              Playhead Values ({Math.round(playhead * 100)}%)
+            </legend>
+            <span className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
+              Edits auto-key at playhead
+            </span>
+          </div>
 
           <div className="grid grid-cols-2 gap-2.5">
             <NumericField
-              label="Duration (ms)"
-              value={doc.durationMs}
-              min={HOVER_CARD_LIMITS.durationMs.min}
-              max={HOVER_CARD_LIMITS.durationMs.max}
-              step={HOVER_CARD_LIMITS.durationMs.step}
-              suffix="ms"
-              onCommit={(durationMs) => onUpdate((prev) => ({ ...prev, durationMs }))}
+              label="Width"
+              value={Math.round(currentSample.width)}
+              min={HOVER_CARD_LIMITS.width.min}
+              max={HOVER_CARD_LIMITS.width.max}
+              step={HOVER_CARD_LIMITS.width.step}
+              suffix="px"
+              onCommit={(width) => onAutoKeyGrowth({ width })}
             />
             <NumericField
-              label="Checkpoint at (%)"
-              value={Math.round(doc.growth.checkpoint.at * 100)}
-              min={Math.round(HOVER_CARD_LIMITS.checkpointAt.min * 100)}
-              max={Math.round(HOVER_CARD_LIMITS.checkpointAt.max * 100)}
+              label="Height"
+              value={Math.round(currentSample.height)}
+              min={HOVER_CARD_LIMITS.height.min}
+              max={HOVER_CARD_LIMITS.height.max}
+              step={HOVER_CARD_LIMITS.height.step}
+              suffix="px"
+              onCommit={(height) => onAutoKeyGrowth({ height })}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <NumericField
+              label="Opacity"
+              value={+currentSample.opacity.toFixed(2)}
+              min={0}
+              max={1}
+              step={0.05}
+              onCommit={(opacity) => onAutoKeyReveal("opacity", opacity)}
+            />
+            <NumericField
+              label="Offset Y"
+              value={Math.round(currentSample.offsetY)}
+              min={HOVER_CARD_LIMITS.offsetY.min}
+              max={HOVER_CARD_LIMITS.offsetY.max}
+              step={1}
+              suffix="px"
+              onCommit={(offsetY) => onAutoKeyReveal("offsetY", offsetY)}
+            />
+            <NumericField
+              label="Reveal Height"
+              value={Math.round(currentSample.revealHeight * 100)}
+              min={0}
+              max={100}
               step={1}
               suffix="%"
-              onCommit={(pct) =>
-                onUpdate((prev) => ({
-                  ...prev,
-                  growth: {
-                    ...prev.growth,
-                    checkpoint: { ...prev.growth.checkpoint, at: pct / 100 },
-                  },
-                }))
-              }
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <NumericField
-              label="Start width"
-              value={doc.growth.start.width}
-              min={HOVER_CARD_LIMITS.width.min}
-              max={HOVER_CARD_LIMITS.width.max}
-              step={HOVER_CARD_LIMITS.width.step}
-              suffix="px"
-              onCommit={(width) =>
-                onUpdate((prev) => ({
-                  ...prev,
-                  growth: { ...prev.growth, start: { ...prev.growth.start, width } },
-                }))
-              }
+              onCommit={(pct) => onAutoKeyReveal("revealHeight", pct / 100)}
             />
             <NumericField
-              label="Start height"
-              value={doc.growth.start.height}
-              min={HOVER_CARD_LIMITS.height.min}
-              max={HOVER_CARD_LIMITS.height.max}
-              step={HOVER_CARD_LIMITS.height.step}
+              label="Gap"
+              value={Math.round(currentSample.gap)}
+              min={HOVER_CARD_LIMITS.gap.min}
+              max={HOVER_CARD_LIMITS.gap.max}
+              step={1}
               suffix="px"
-              onCommit={(height) =>
-                onUpdate((prev) => ({
-                  ...prev,
-                  growth: { ...prev.growth, start: { ...prev.growth.start, height } },
-                }))
-              }
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <NumericField
-              label="Checkpoint width"
-              value={doc.growth.checkpoint.width}
-              min={HOVER_CARD_LIMITS.width.min}
-              max={HOVER_CARD_LIMITS.width.max}
-              step={HOVER_CARD_LIMITS.width.step}
-              suffix="px"
-              onCommit={(width) =>
-                onUpdate((prev) => ({
-                  ...prev,
-                  growth: { ...prev.growth, checkpoint: { ...prev.growth.checkpoint, width } },
-                }))
-              }
-            />
-            <NumericField
-              label="Checkpoint height"
-              value={doc.growth.checkpoint.height}
-              min={HOVER_CARD_LIMITS.height.min}
-              max={HOVER_CARD_LIMITS.height.max}
-              step={HOVER_CARD_LIMITS.height.step}
-              suffix="px"
-              onCommit={(height) =>
-                onUpdate((prev) => ({
-                  ...prev,
-                  growth: { ...prev.growth, checkpoint: { ...prev.growth.checkpoint, height } },
-                }))
-              }
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <NumericField
-              label="End width"
-              value={doc.growth.end.width}
-              min={HOVER_CARD_LIMITS.width.min}
-              max={HOVER_CARD_LIMITS.width.max}
-              step={HOVER_CARD_LIMITS.width.step}
-              suffix="px"
-              onCommit={(width) =>
-                onUpdate((prev) => ({
-                  ...prev,
-                  growth: { ...prev.growth, end: { ...prev.growth.end, width } },
-                }))
-              }
-            />
-            <NumericField
-              label="End height"
-              value={doc.growth.end.height}
-              min={HOVER_CARD_LIMITS.height.min}
-              max={HOVER_CARD_LIMITS.height.max}
-              step={HOVER_CARD_LIMITS.height.step}
-              suffix="px"
-              onCommit={(height) =>
-                onUpdate((prev) => ({
-                  ...prev,
-                  growth: { ...prev.growth, end: { ...prev.growth.end, height } },
-                }))
-              }
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <EaseSelect
-              label="Growth ease in"
-              value={doc.growth.easeIn}
-              onChange={(easeIn) =>
-                onUpdate((prev) => ({ ...prev, growth: { ...prev.growth, easeIn } }))
-              }
-            />
-            <EaseSelect
-              label="Growth ease out"
-              value={doc.growth.easeOut}
-              onChange={(easeOut) =>
-                onUpdate((prev) => ({ ...prev, growth: { ...prev.growth, easeOut } }))
-              }
+              onCommit={(gap) => onAutoKeyReveal("gap", gap)}
             />
           </div>
         </fieldset>
 
         <hr className="border-zinc-200/80 dark:border-zinc-800/80" />
 
-        {/* Reveal track */}
+        {/* Timing & Reveal Window */}
         <fieldset className="space-y-3">
           <legend className="text-xs font-semibold tracking-wide text-zinc-900 uppercase dark:text-zinc-100">
-            Description Reveal
+            Timing &amp; Reveal Window
           </legend>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-3 gap-2">
             <NumericField
-              label="Reveal start (%)"
+              label="Duration"
+              value={doc.durationMs}
+              min={HOVER_CARD_LIMITS.durationMs.min}
+              max={HOVER_CARD_LIMITS.durationMs.max}
+              step={HOVER_CARD_LIMITS.durationMs.step}
+              suffix="ms"
+              onCommit={(durationMs) =>
+                onUpdateDiscrete((prev) => ({ ...prev, durationMs }))
+              }
+            />
+            <NumericField
+              label="Reveal start"
               value={Math.round(doc.reveal.start * 100)}
               min={0}
               max={95}
               step={1}
               suffix="%"
               onCommit={(pct) =>
-                onUpdate((prev) => ({
+                onUpdateDiscrete((prev) => ({
                   ...prev,
                   reveal: { ...prev.reveal, start: pct / 100 },
                 }))
               }
             />
             <NumericField
-              label="Reveal end (%)"
+              label="Reveal end"
               value={Math.round(doc.reveal.end * 100)}
               min={5}
               max={100}
               step={1}
               suffix="%"
               onCommit={(pct) =>
-                onUpdate((prev) => ({
+                onUpdateDiscrete((prev) => ({
                   ...prev,
                   reveal: { ...prev.reveal, end: pct / 100 },
                 }))
-              }
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <NumericField
-              label="Reveal offset Y"
-              value={doc.reveal.offsetY}
-              min={HOVER_CARD_LIMITS.offsetY.min}
-              max={HOVER_CARD_LIMITS.offsetY.max}
-              step={HOVER_CARD_LIMITS.offsetY.step}
-              suffix="px"
-              onCommit={(offsetY) =>
-                onUpdate((prev) => ({ ...prev, reveal: { ...prev.reveal, offsetY } }))
-              }
-            />
-            <EaseSelect
-              label="Reveal ease"
-              value={doc.reveal.ease}
-              onChange={(ease) =>
-                onUpdate((prev) => ({ ...prev, reveal: { ...prev.reveal, ease } }))
               }
             />
           </div>
@@ -386,7 +655,7 @@ export function HoverCardInspector({ doc, onUpdate, onReset }: HoverCardInspecto
               rows={3}
               value={doc.content.description}
               onChange={(event) =>
-                onUpdate((prev) => ({
+                onUpdateDiscrete((prev) => ({
                   ...prev,
                   content: { ...prev.content, description: event.target.value },
                 }))
@@ -405,7 +674,7 @@ export function HoverCardInspector({ doc, onUpdate, onReset }: HoverCardInspecto
                   type="button"
                   onClick={() => {
                     setImageUrlDraft("");
-                    onUpdate((prev) => ({
+                    onUpdateDiscrete((prev) => ({
                       ...prev,
                       content: { ...prev.content, imageSrc: DEFAULT_HOVER_CARD_IMAGE_SRC },
                     }));
@@ -424,7 +693,7 @@ export function HoverCardInspector({ doc, onUpdate, onReset }: HoverCardInspecto
               onChange={(event) => {
                 const next = event.target.value;
                 setImageUrlDraft(next);
-                onUpdate((prev) => ({
+                onUpdateDiscrete((prev) => ({
                   ...prev,
                   content: {
                     ...prev.content,
@@ -445,7 +714,7 @@ export function HoverCardInspector({ doc, onUpdate, onReset }: HoverCardInspecto
               type="text"
               value={doc.content.imageAlt}
               onChange={(event) =>
-                onUpdate((prev) => ({
+                onUpdateDiscrete((prev) => ({
                   ...prev,
                   content: { ...prev.content, imageAlt: event.target.value },
                 }))
@@ -463,7 +732,7 @@ export function HoverCardInspector({ doc, onUpdate, onReset }: HoverCardInspecto
             Container Style
           </legend>
 
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-2 gap-2.5">
             <NumericField
               label="Padding"
               value={doc.style.padding}
@@ -472,18 +741,7 @@ export function HoverCardInspector({ doc, onUpdate, onReset }: HoverCardInspecto
               step={HOVER_CARD_LIMITS.padding.step}
               suffix="px"
               onCommit={(padding) =>
-                onUpdate((prev) => ({ ...prev, style: { ...prev.style, padding } }))
-              }
-            />
-            <NumericField
-              label="Gap"
-              value={doc.style.gap}
-              min={HOVER_CARD_LIMITS.gap.min}
-              max={HOVER_CARD_LIMITS.gap.max}
-              step={HOVER_CARD_LIMITS.gap.step}
-              suffix="px"
-              onCommit={(gap) =>
-                onUpdate((prev) => ({ ...prev, style: { ...prev.style, gap } }))
+                onUpdateDiscrete((prev) => ({ ...prev, style: { ...prev.style, padding } }))
               }
             />
             <NumericField
@@ -494,7 +752,7 @@ export function HoverCardInspector({ doc, onUpdate, onReset }: HoverCardInspecto
               step={HOVER_CARD_LIMITS.borderRadius.step}
               suffix="px"
               onCommit={(borderRadius) =>
-                onUpdate((prev) => ({ ...prev, style: { ...prev.style, borderRadius } }))
+                onUpdateDiscrete((prev) => ({ ...prev, style: { ...prev.style, borderRadius } }))
               }
             />
           </div>
