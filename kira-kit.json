@@ -1,0 +1,21 @@
+{
+  "$schema": "https://kira-kit.vercel.app/schema/kira-kit.json",
+  "css": "src/index.css",
+  "rsc": false,
+  "iconLibrary": "tabler",
+  "theme": {
+    "preset": "default",
+    "baseColor": "zinc",
+    "font": "geist",
+    "fontMono": "geist-mono"
+  },
+  "aliases": {
+    "components": "@/components",
+    "ui": "@/components/ui",
+    "lib": "@/lib",
+    "hooks": "@/hooks"
+  },
+  "registries": {
+    "@kira-kit": "https://kira-kit.vercel.app/r/{name}.json"
+  }
+}
