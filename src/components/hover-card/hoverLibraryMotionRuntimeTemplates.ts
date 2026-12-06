@@ -1,5 +1,5 @@
 /**
- * Pure string templates for generating standalone Anime.js v4+ and Motion for React
+ * Pure string templates for generating standalone Anime.js v5 and Motion for React
  * hover-card motion modules. Kept as strings so the host studio app never imports
  * or depends on `animejs` or `motion`.
  */
@@ -354,14 +354,14 @@ function createHoverAttachment(
 }`;
 
 export const HOVER_LIBRARY_ANIMEJS_HEADER = `/**
- * Standalone Hover Card motion module powered by Anime.js (v4+).
+ * Standalone Hover Card motion module powered by Anime.js v5.
  *
- * Progression is driven by an Anime.js \`createTimeline\` instance in milliseconds
+ * Progression is driven by an Anime.js v5 \`createTimeline\` instance in milliseconds
  * animating a shared normalized progress value [0, 1] with linear timing. On each
  * Anime.js tick, exact caller-sampled frames are linearly interpolated and applied
  * with live natural-height measurement for the description at the current card width.
  */
-import { createTimeline, type Timeline } from "animejs";`;
+import { createTimeline, type Timeline } from "animejs/timeline";`;
 
 export const HOVER_LIBRARY_ANIMEJS_FACTORY = `export function createHoverMotion(
   targets: HoverMotionTargets,
@@ -458,7 +458,7 @@ export const HOVER_LIBRARY_ANIMEJS_FACTORY = `export function createHoverMotion(
     if (disposed) return;
     disposed = true;
     detachHover();
-    timeline.cancel();
+    timeline.revert(false);
     restoreInlineStyles(targets, styleSnapshot);
   };
 

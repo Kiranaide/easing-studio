@@ -19,7 +19,7 @@ export const HOVER_CARD_EXPORT_FORMATS: { id: HoverCardExportFormat; label: stri
   { id: "gsap", label: "GSAP" },
   { id: "css", label: "CSS keyframes" },
   { id: "tailwind", label: "Tailwind v4" },
-  { id: "animejs", label: "Anime.js" },
+  { id: "animejs", label: "Anime.js v5" },
   { id: "motion", label: "Motion for React" },
 ];
 
@@ -375,7 +375,7 @@ export function exportHoverCard(
   if (!cssMotion) {
     const library = format === "animejs" || format === "motion" ? format : null;
     const description = library === "animejs"
-      ? "Standalone motion module. Install animejs to play the card."
+      ? "Standalone Anime.js v5 motion module. Install animejs@^5 to play the card."
       : library === "motion"
         ? "Standalone motion module. Install motion to play the card with Motion for React."
         : motionMeta.description;
