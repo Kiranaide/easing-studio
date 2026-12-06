@@ -423,7 +423,7 @@ export default function EasingStudio() {
   const headerBadge = activePreset ?? activeSavedName ?? (name.trim() || "custom");
 
   return (
-    <main className="min-h-dvh p-3 sm:p-4 lg:h-dvh lg:overflow-hidden">
+    <main className="min-h-0 flex-1 p-3 sm:p-4 lg:overflow-hidden">
       <div className="mx-auto h-full max-w-[1440px] rounded-2xl border border-zinc-200/90 bg-zinc-50/75 p-2.5 shadow-xs sm:p-3 dark:border-zinc-800/90 dark:bg-zinc-900/40">
         <div className="grid h-full grid-cols-1 gap-2.5 sm:gap-3 lg:grid-cols-[minmax(0,1.45fr)_minmax(380px,1fr)]">
           {/* LEFT COLUMN: DEMO */}
