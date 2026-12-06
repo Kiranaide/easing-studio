@@ -1,14 +1,18 @@
 import { useEffect, useState } from "react";
 import EasingStudio from "./EasingStudio";
 import { HoverCardStudio } from "./hover-card/HoverCardStudio";
+import { MotionStudio } from "./motion-studio/MotionStudio";
 
-type StudioMode = "easing" | "hover-card";
+type StudioMode = "easing" | "hover-card" | "motion-studio";
 
 const HOVER_CARD_HASH = "#hover-card";
+const MOTION_STUDIO_HASH = "#motion-studio";
 
 function readInitialMode(): StudioMode {
   if (typeof window === "undefined") return "easing";
-  return window.location.hash === HOVER_CARD_HASH ? "hover-card" : "easing";
+  if (window.location.hash === HOVER_CARD_HASH) return "hover-card";
+  if (window.location.hash === MOTION_STUDIO_HASH) return "motion-studio";
+  return "easing";
 }
 
 export function StudioApp() {
@@ -25,19 +29,17 @@ export function StudioApp() {
   const selectMode = (next: StudioMode) => {
     setMode(next);
     if (typeof window === "undefined") return;
-    if (next === "hover-card") {
-      if (window.location.hash !== HOVER_CARD_HASH) {
-        window.history.replaceState(
-          null,
-          "",
-          `${window.location.pathname}${window.location.search}${HOVER_CARD_HASH}`,
-        );
-      }
-    } else if (window.location.hash === HOVER_CARD_HASH) {
+    const nextHash =
+      next === "hover-card"
+        ? HOVER_CARD_HASH
+        : next === "motion-studio"
+          ? MOTION_STUDIO_HASH
+          : "";
+    if (window.location.hash !== nextHash) {
       window.history.replaceState(
         null,
         "",
-        `${window.location.pathname}${window.location.search}`,
+        `${window.location.pathname}${window.location.search}${nextHash}`,
       );
     }
   };
@@ -84,12 +86,30 @@ export function StudioApp() {
               >
                 Hover Card
               </button>
+              <button
+                type="button"
+                aria-current={mode === "motion-studio" ? "page" : undefined}
+                onClick={() => selectMode("motion-studio")}
+                className={`cursor-pointer rounded-md px-3 py-1 text-xs font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500 ${
+                  mode === "motion-studio"
+                    ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-zinc-100"
+                    : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                }`}
+              >
+                Motion Studio
+              </button>
             </div>
           </nav>
         </div>
       </header>
 
-      {mode === "easing" ? <EasingStudio /> : <HoverCardStudio />}
+      {mode === "easing" ? (
+        <EasingStudio />
+      ) : mode === "hover-card" ? (
+        <HoverCardStudio />
+      ) : (
+        <MotionStudio />
+      )}
     </div>
   );
 }
