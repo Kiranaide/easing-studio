@@ -296,8 +296,8 @@ export function createHoverMotion(
       }
     };
 
-    const onFocusIn = () => {
-      if (!matchesFocusVisible(hoverTarget)) return;
+    const onFocusIn = (event: FocusEvent) => {
+      if (!(event.target instanceof HTMLElement) || !matchesFocusVisible(event.target)) return;
       isFocusVisible = true;
       play();
     };

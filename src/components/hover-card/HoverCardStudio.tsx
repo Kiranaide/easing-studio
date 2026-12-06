@@ -312,6 +312,9 @@ export function HoverCardStudio() {
 
   const handleDeleteKeyframe = useCallback(
     (track: HoverCardTrackId, keyframeId: string) => {
+      const frames = track === "growth" ? doc.growth : doc.reveal.tracks[track];
+      const index = frames.findIndex(({ id }) => id === keyframeId);
+      if (index <= 0 || index === frames.length - 1) return;
       setHistory((prev) => {
         const nextDoc =
           track === "growth"
@@ -322,7 +325,7 @@ export function HoverCardStudio() {
       setSelection(null);
       setLiveStatus(`Deleted ${HOVER_CARD_TRACK_META[track].label} keyframe`);
     },
-    [],
+    [doc],
   );
 
   // Global keyboard shortcuts: Undo (Ctrl/Cmd+Z), Redo (Ctrl/Cmd+Shift+Z / Ctrl+Y), Delete selected interior keyframe

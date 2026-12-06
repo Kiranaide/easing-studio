@@ -359,8 +359,8 @@ export function createHoverCssMotion(
       }
     };
 
-    const onFocusIn = () => {
-      if (!matchesFocusVisible(hoverTarget)) return;
+    const onFocusIn = (event: FocusEvent) => {
+      if (!(event.target instanceof HTMLElement) || !matchesFocusVisible(event.target)) return;
       isFocusVisible = true;
       play();
     };
@@ -392,12 +392,13 @@ export function createHoverCssMotion(
 
   let resizeObserver: ResizeObserver | null = null;
   if (typeof ResizeObserver !== "undefined") {
+    const inner = resolveMeasureTarget();
     resizeObserver = new ResizeObserver(() => {
       if (!disposed) {
-        measureDescriptionHeight(false);
+        measureDescriptionHeight(inner !== null);
       }
     });
-    resizeObserver.observe(description);
+    resizeObserver.observe(inner ?? description);
   }
 
   // Establish deterministic initial state matching `initialProgress`.

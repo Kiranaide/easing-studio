@@ -10,6 +10,7 @@ import {
   formatCurveSummary,
   hoverCurveToEditorCurve,
   revealRelativeToGlobalTime,
+  sanitizeImageUrl,
   toHoverMotionConfig,
   type HoverCardDocument,
   type HoverCardRevealTrackId,
@@ -17,6 +18,7 @@ import {
   type HoverCardTrackId,
 } from "./hoverCard";
 import type { HoverCardSelection } from "./hoverCardHistory";
+import { curveFromSlice } from "./hoverCurveSlice";
 import { sampleHoverMotion, type HoverMotionCurve } from "./hoverMotion";
 
 export interface HoverCardInspectorProps {
@@ -171,11 +173,23 @@ export function HoverCardInspector({
   const presetSelectId = useId();
 
   const isDefaultImage = doc.content.imageSrc === DEFAULT_HOVER_CARD_IMAGE_SRC;
-  const [imageUrlDraft, setImageUrlDraft] = useState(isDefaultImage ? "" : doc.content.imageSrc);
+  const imageUrl = isDefaultImage ? "" : doc.content.imageSrc;
+  const { description, imageAlt } = doc.content;
+  const [imageUrlDraft, setImageUrlDraft] = useState(imageUrl);
+  const [imageUrlInvalid, setImageUrlInvalid] = useState(false);
+  const [descriptionDraft, setDescriptionDraft] = useState(description);
+  const [altDraft, setAltDraft] = useState(imageAlt);
 
   useEffect(() => {
-    setImageUrlDraft(doc.content.imageSrc === DEFAULT_HOVER_CARD_IMAGE_SRC ? "" : doc.content.imageSrc);
-  }, [doc.content.imageSrc]);
+    setImageUrlDraft(imageUrl);
+    setImageUrlInvalid(false);
+  }, [imageUrl]);
+  useEffect(() => setDescriptionDraft(description), [description]);
+  useEffect(() => setAltDraft(imageAlt), [imageAlt]);
+
+  const commitContent = (field: keyof HoverCardDocument["content"], value: string) => {
+    onUpdateDiscrete((prev) => ({ ...prev, content: { ...prev.content, [field]: value } }));
+  };
 
   const currentSample = useMemo(
     () => sampleHoverMotion(toHoverMotionConfig(doc), playhead),
@@ -196,7 +210,7 @@ export function HoverCardInspector({
         startPct: Math.round(startKf.at * 100),
         endPct: Math.round(endKf.at * 100),
         curve: startKf.curve,
-        hasSlice: Boolean(startKf.slice),
+        slice: startKf.slice,
       };
     }
     const track = doc.reveal.tracks[selection.track];
@@ -210,7 +224,7 @@ export function HoverCardInspector({
       startPct: Math.round(revealRelativeToGlobalTime(doc.reveal, startKf.at) * 100),
       endPct: Math.round(revealRelativeToGlobalTime(doc.reveal, endKf.at) * 100),
       curve: startKf.curve,
-      hasSlice: Boolean(startKf.slice),
+      slice: startKf.slice,
     };
   }, [doc, selection]);
 
@@ -240,7 +254,12 @@ export function HoverCardInspector({
   }, [doc, selection]);
 
   const editorCurve: Curve | null = useMemo(
-    () => (selectedInterval ? hoverCurveToEditorCurve(selectedInterval.curve) : null),
+    () => {
+      if (!selectedInterval) return null;
+      return selectedInterval.slice
+        ? curveFromSlice(selectedInterval.slice)
+        : hoverCurveToEditorCurve(selectedInterval.curve);
+    },
     [selectedInterval],
   );
   const curveEdited = useRef(false);
@@ -290,7 +309,7 @@ export function HoverCardInspector({
 
       <div className="flex-1 space-y-5 overflow-y-auto p-4">
         {/* Selected Interval Curve Editor */}
-        {selectedInterval && editorCurve ? (
+        {selectedInterval ? (
           <fieldset className="space-y-3 rounded-xl border border-pink-500/30 bg-pink-500/[0.03] p-3 dark:border-pink-400/25 dark:bg-pink-500/[0.04]">
             <div className="flex items-center justify-between gap-2">
               <legend className="text-xs font-semibold tracking-wide text-zinc-900 uppercase dark:text-zinc-100">
@@ -301,64 +320,72 @@ export function HoverCardInspector({
               </span>
             </div>
 
-            {selectedInterval.hasSlice ? (
-              <p className="rounded-md bg-amber-500/10 px-2 py-1 text-[11px] text-amber-800 dark:text-amber-300">
-                Inserting a keyframe preserved this interval’s playback. Editing the graph sets a new curve.
+            {!editorCurve ? (
+              <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                This interval keeps its exact motion. Choose a preset to replace it with an editable curve.
+              </p>
+            ) : selectedInterval.slice?.curve.kind === "gsap" ? (
+              <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                The graph approximates the preset for this interval. Playback keeps the original until you edit it.
               </p>
             ) : null}
 
-            <div className="h-44 w-full overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
-              <CurveEditor
-                curve={editorCurve}
-                onChange={(next) => {
-                  curveEdited.current = true;
-                  onPreviewCurve(
-                    selectedInterval.track,
-                    selectedInterval.startKeyframeId,
-                    editorCurveToHoverCurve(next),
-                  );
-                }}
-                onCommit={(next) => {
-                  if (!curveEdited.current) return;
-                  curveEdited.current = false;
-                  onCommitCurve(
-                    selectedInterval.track,
-                    selectedInterval.startKeyframeId,
-                    editorCurveToHoverCurve(next),
-                  );
-                }}
-              />
-            </div>
+            {editorCurve && (
+              <div className="h-44 w-full overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
+                <CurveEditor
+                  curve={editorCurve}
+                  onChange={(next) => {
+                    curveEdited.current = true;
+                    onPreviewCurve(
+                      selectedInterval.track,
+                      selectedInterval.startKeyframeId,
+                      editorCurveToHoverCurve(next),
+                    );
+                  }}
+                  onCommit={(next) => {
+                    if (!curveEdited.current) return;
+                    curveEdited.current = false;
+                    onCommitCurve(
+                      selectedInterval.track,
+                      selectedInterval.startKeyframeId,
+                      editorCurveToHoverCurve(next),
+                    );
+                  }}
+                />
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onCommitCurve(
-                      selectedInterval.track,
-                      selectedInterval.startKeyframeId,
-                      editorCurveToHoverCurve(addPoint(editorCurve)),
-                    )
-                  }
-                  className={smallBtnClass}
-                >
-                  + Anchor
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onCommitCurve(
-                      selectedInterval.track,
-                      selectedInterval.startKeyframeId,
-                      editorCurveToHoverCurve(flip(editorCurve)),
-                    )
-                  }
-                  className={smallBtnClass}
-                >
-                  Flip
-                </button>
-              </div>
+              {editorCurve && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onCommitCurve(
+                        selectedInterval.track,
+                        selectedInterval.startKeyframeId,
+                        editorCurveToHoverCurve(addPoint(editorCurve)),
+                      )
+                    }
+                    className={smallBtnClass}
+                  >
+                    + Anchor
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onCommitCurve(
+                        selectedInterval.track,
+                        selectedInterval.startKeyframeId,
+                        editorCurveToHoverCurve(flip(editorCurve)),
+                      )
+                    }
+                    className={smallBtnClass}
+                  >
+                    Flip
+                  </button>
+                </div>
+              )}
 
               <div className="flex items-center gap-1.5">
                 <label htmlFor={presetSelectId} className="sr-only">
@@ -367,7 +394,9 @@ export function HoverCardInspector({
                 <select
                   id={presetSelectId}
                   value={
-                    selectedInterval.curve?.kind === "gsap"
+                    selectedInterval.slice
+                      ? ""
+                      : selectedInterval.curve?.kind === "gsap"
                       ? `gsap:${selectedInterval.curve.ease}`
                       : selectedInterval.curve?.preset
                         ? `bezier:${selectedInterval.curve.preset}`
@@ -377,7 +406,7 @@ export function HoverCardInspector({
                   className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-800 focus:border-pink-500 focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200"
                 >
                   <option value="" disabled>
-                    {formatCurveSummary(selectedInterval.curve)}
+                    {selectedInterval.slice ? "Choose a preset" : formatCurveSummary(selectedInterval.curve)}
                   </option>
                   <optgroup label="Curve Presets">
                     {PRESETS.map((p) => (
@@ -397,12 +426,12 @@ export function HoverCardInspector({
               </div>
             </div>
 
-            <p className="text-[10px] text-zinc-500 dark:text-zinc-400">
+            {editorCurve && <p className="text-[10px] text-zinc-500 dark:text-zinc-400">
               Double-click graph to add anchor · right-click interior anchor to delete.
               {HOVER_CARD_TRACK_META[selectedInterval.track].bounded01
                 ? " Output is clamped to [0, 1] for this track."
                 : " Overshoot outside [0, 1] is supported."}
-            </p>
+            </p>}
           </fieldset>
         ) : null}
 
@@ -660,13 +689,9 @@ export function HoverCardInspector({
             <textarea
               id={descriptionId}
               rows={3}
-              value={doc.content.description}
-              onChange={(event) =>
-                onUpdateDiscrete((prev) => ({
-                  ...prev,
-                  content: { ...prev.content, description: event.target.value },
-                }))
-              }
+              value={descriptionDraft}
+              onChange={(event) => setDescriptionDraft(event.target.value)}
+              onBlur={() => commitContent("description", descriptionDraft)}
               className={`${textInputClass} resize-y`}
             />
           </div>
@@ -681,10 +706,8 @@ export function HoverCardInspector({
                   type="button"
                   onClick={() => {
                     setImageUrlDraft("");
-                    onUpdateDiscrete((prev) => ({
-                      ...prev,
-                      content: { ...prev.content, imageSrc: DEFAULT_HOVER_CARD_IMAGE_SRC },
-                    }));
+                    setImageUrlInvalid(false);
+                    commitContent("imageSrc", DEFAULT_HOVER_CARD_IMAGE_SRC);
                   }}
                   className="cursor-pointer text-[11px] font-medium text-pink-600 hover:underline dark:text-pink-400"
                 >
@@ -697,19 +720,32 @@ export function HoverCardInspector({
               type="text"
               value={imageUrlDraft}
               placeholder="Default artwork (or https://...)"
+              aria-invalid={imageUrlInvalid}
+              aria-describedby={imageUrlInvalid ? `${imageUrlId}-error` : undefined}
               onChange={(event) => {
-                const next = event.target.value;
+                setImageUrlDraft(event.target.value);
+                setImageUrlInvalid(false);
+              }}
+              onBlur={() => {
+                const next = imageUrlDraft.trim();
+                const sanitized = next ? sanitizeImageUrl(next, "") : DEFAULT_HOVER_CARD_IMAGE_SRC;
+                if (!sanitized) {
+                  setImageUrlInvalid(true);
+                  return;
+                }
                 setImageUrlDraft(next);
-                onUpdateDiscrete((prev) => ({
-                  ...prev,
-                  content: {
-                    ...prev.content,
-                    imageSrc: next.trim() === "" ? DEFAULT_HOVER_CARD_IMAGE_SRC : next,
-                  },
-                }));
+                commitContent("imageSrc", sanitized);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
               }}
               className={textInputClass}
             />
+            {imageUrlInvalid && (
+              <p id={`${imageUrlId}-error`} className="text-xs text-rose-700 dark:text-rose-300">
+                Enter a valid image URL or leave the field blank for the default artwork.
+              </p>
+            )}
           </div>
 
           <div className="space-y-1">
@@ -719,13 +755,9 @@ export function HoverCardInspector({
             <input
               id={imageAltId}
               type="text"
-              value={doc.content.imageAlt}
-              onChange={(event) =>
-                onUpdateDiscrete((prev) => ({
-                  ...prev,
-                  content: { ...prev.content, imageAlt: event.target.value },
-                }))
-              }
+              value={altDraft}
+              onChange={(event) => setAltDraft(event.target.value)}
+              onBlur={() => commitContent("imageAlt", altDraft)}
               className={textInputClass}
             />
           </div>

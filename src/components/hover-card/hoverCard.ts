@@ -490,14 +490,11 @@ export function formatCurveSummary(curve: HoverMotionCurve | undefined): string 
 
 /* ---------- Coordinate & ID helpers ---------- */
 
-let nextIdCounter = 1;
-
 function makeKeyframeId(prefix: string, existing: readonly { id: string }[]): string {
   const used = new Set(existing.map((k) => k.id));
-  while (true) {
-    const candidate = `${prefix}-${nextIdCounter++}`;
-    if (!used.has(candidate)) return candidate;
-  }
+  let nextId = 1;
+  while (used.has(`${prefix}-${nextId}`)) nextId++;
+  return `${prefix}-${nextId}`;
 }
 
 export function globalTimeToRevealRelative(

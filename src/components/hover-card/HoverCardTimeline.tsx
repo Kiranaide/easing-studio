@@ -170,6 +170,11 @@ export function HoverCardTimeline({
     };
   };
 
+  const selectKeyframe = (track: HoverCardTrackId, keyframeId: string) => {
+    onSelectTrack(track);
+    onSelect({ kind: "keyframe", track, keyframeId });
+  };
+
   const beginKeyframeDrag = (
     event: ReactPointerEvent<HTMLButtonElement>,
     track: HoverCardTrackId,
@@ -179,8 +184,7 @@ export function HoverCardTimeline({
   ) => {
     if (event.button !== 0) return;
     event.stopPropagation();
-    onSelectTrack(track);
-    onSelect({ kind: "keyframe", track, keyframeId });
+    selectKeyframe(track, keyframeId);
     if (!draggable) return;
 
     const trackEl =
@@ -493,6 +497,7 @@ export function HoverCardTimeline({
                   key={kf.id}
                   type="button"
                   aria-label={`Growth keyframe at ${Math.round(kf.at * 100)}% (${kf.width}×${kf.height})`}
+                  onClick={() => selectKeyframe("growth", kf.id)}
                   data-timeline-keyframe={`growth:${kf.id}`}
                   onPointerDown={(e) => beginKeyframeDrag(e, "growth", kf.id, kf.at, !isEndpoint)}
                   onPointerMove={handlePointerMove}
@@ -717,6 +722,7 @@ export function HoverCardTimeline({
                         key={kf.id}
                         type="button"
                         aria-label={`${meta.label} keyframe at ${Math.round(globalPos * 100)}% (${valLabel})`}
+                      onClick={() => selectKeyframe(trackId, kf.id)}
                         data-timeline-keyframe={`${trackId}:${kf.id}`}
                         onPointerDown={(e) =>
                           beginKeyframeDrag(e, trackId, kf.id, kf.at, !isEndpoint)

@@ -1,4 +1,4 @@
-import { PRESETS } from "../easing";
+import { PRESETS, yAt } from "../easing";
 import {
   DEFAULT_HOVER_CARD_DOCUMENT,
   deleteGrowthKeyframe,
@@ -28,8 +28,10 @@ import {
   undoHistory,
 } from "./hoverCardHistory";
 import { parseStoredHoverCardPayload } from "./hoverCardStorage";
+import { curveFromSlice } from "./hoverCurveSlice";
 import {
   evalGsapPresetEase,
+  evalHoverMotionCurve,
   sampleHoverMotion,
   sampleHoverMotionSeries,
 } from "./hoverMotionSampler";
@@ -242,6 +244,8 @@ runTest("Boundaries: opacity and revealHeight stay in [0, 1], offsetY allows ove
 runTest("Auto-keying retains the other sampled dimension and reveal window translates/scales relative times", () => {
   const sampledAt30 = sampleHoverMotion(toHoverMotionConfig(DEFAULT_HOVER_CARD_DOCUMENT), 0.3);
   const upserted = upsertGrowthKeyframeAt(DEFAULT_HOVER_CARD_DOCUMENT, 0.3, { width: 333 });
+  const repeated = upsertGrowthKeyframeAt(DEFAULT_HOVER_CARD_DOCUMENT, 0.3, { width: 333 });
+  assert(repeated.keyframeId === upserted.keyframeId, "replaying the same edit selects the same ID");
   const kf = upserted.doc.growth.find((k) => k.id === upserted.keyframeId)!;
   assert(kf.width === 333, "updated width applied");
   assertClose(kf.height, Math.round(sampledAt30.height), 1, "retained sampled height");
@@ -328,6 +332,22 @@ runTest("Export samples retain short holds and overshoot between exact keyframe 
       assertClose(width, widthAt(at), 0.25, `width between export stops at ${at}`);
     }
   }
+});
+
+runTest("The graph for a split interval uses local progress rather than the parent curve", () => {
+  const spring = PRESETS.find(({ name }) => name === "Spring")!;
+  const curve = editorCurveToHoverCurve(spring.curve);
+  const slice = { curve, u0: 0, u1: 0.4889 };
+  const local = curveFromSlice(slice);
+  assert(local !== null, "Spring's first interval slice is editable");
+  const first = evalHoverMotionCurve(curve, slice.u0);
+  const last = evalHoverMotionCurve(curve, slice.u1);
+  for (let index = 0; index <= 30; index++) {
+    const x = index / 30;
+    const y = evalHoverMotionCurve(curve, slice.u0 + x * (slice.u1 - slice.u0));
+    assertClose(yAt(local!, x), (y - first) / (last - first), 1e-6, `local curve at ${x}`);
+  }
+  assert(curveFromSlice({ curve, u0: 0.4, u1: 0.4 }) === null, "zero-span slice is not editable");
 });
 
 console.log(`\nResults: ${passed} passed, ${failed} failed.`);
