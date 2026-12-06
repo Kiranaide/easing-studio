@@ -40,7 +40,7 @@ function motionKeyframes(frames: readonly HoverExportFrame[], indent?: string): 
       `margin-top: ${frame.gap}px;`,
       `height: calc(var(${descriptionHeightVar}, 0px) * ${frame.heightFraction});`,
       `transform: translateY(${frame.offsetY}px);`,
-      `pointer-events: ${frame.opacity > 0.01 || frame.heightFraction > 0.01 ? "auto" : "none"};`,
+      `pointer-events: ${frame.opacity > 0.02 && frame.heightFraction > 0.02 ? "auto" : "none"};`,
     ], indent),
   ];
 }

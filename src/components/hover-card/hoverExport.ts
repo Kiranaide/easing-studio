@@ -8,16 +8,19 @@ import type { HoverMotionConfig } from "./hoverMotion";
 import hoverMotionRaw from "./hoverMotion?raw";
 import hoverMotionSamplerRaw from "./hoverMotionSampler?raw";
 import { generateHoverCssMotionBundle } from "./hoverCssMotionExport";
+import { generateHoverLibraryMotionSource, type HoverLibraryMotionTarget } from "./hoverLibraryMotionExport";
 import { sampleHoverMotion, type HoverMotionCurve } from "./hoverMotionSampler";
 import { sampleHoverExportFrames } from "./sampleHoverExportFrames";
 
 export type HoverCardExportTargetId = "component" | "styles" | "motion" | "controller";
-export type HoverCardExportFormat = "gsap" | "css" | "tailwind";
+export type HoverCardExportFormat = "gsap" | "css" | "tailwind" | HoverLibraryMotionTarget;
 
 export const HOVER_CARD_EXPORT_FORMATS: { id: HoverCardExportFormat; label: string }[] = [
   { id: "gsap", label: "GSAP" },
   { id: "css", label: "CSS keyframes" },
   { id: "tailwind", label: "Tailwind v4" },
+  { id: "animejs", label: "Anime.js" },
+  { id: "motion", label: "Motion for React" },
 ];
 
 export type HoverCardExportLanguage = "tsx" | "css" | "ts";
@@ -351,9 +354,10 @@ export function exportHoverCard(
   const normalized = normalizeHoverCardDocument(doc);
   const [componentMeta, stylesMeta, motionMeta] = HOVER_CARD_EXPORT_TARGETS;
 
-  const cssMotion = format === "gsap"
-    ? undefined
-    : generateHoverCssMotionBundle(sampleHoverCardExport(toHoverMotionConfig(normalized)), format);
+  const timeline = format === "gsap" ? null : sampleHoverCardExport(toHoverMotionConfig(normalized));
+  const cssMotion = (format === "css" || format === "tailwind") && timeline
+    ? generateHoverCssMotionBundle(timeline, format)
+    : undefined;
   const componentFile: HoverCardExportFile = {
     ...componentMeta,
     description: "React component with hover and keyboard-focus playback.",
@@ -369,7 +373,16 @@ export function exportHoverCard(
   };
 
   if (!cssMotion) {
-    const motionFile = { ...motionMeta, content: generateHoverCardMotionSource(normalized) };
+    const library = format === "animejs" || format === "motion" ? format : null;
+    const description = library === "animejs"
+      ? "Standalone motion module. Install animejs to play the card."
+      : library === "motion"
+        ? "Standalone motion module. Install motion to play the card with Motion for React."
+        : motionMeta.description;
+    const content = library && timeline
+      ? generateHoverLibraryMotionSource(library, timeline)
+      : generateHoverCardMotionSource(normalized);
+    const motionFile = { ...motionMeta, description, content };
     return { files: [componentFile, stylesFile, motionFile], motionFile };
   }
   const motionFile: HoverCardExportFile = {

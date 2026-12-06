@@ -33,6 +33,7 @@ import {
   sampleHoverMotion,
   sampleHoverMotionSeries,
 } from "./hoverMotionSampler";
+import { sampleHoverExportFrames } from "./sampleHoverExportFrames";
 
 let passed = 0;
 let failed = 0;
@@ -295,6 +296,38 @@ runTest("History groups continuous drag gestures into one undo step and restores
   // Redo brings it back
   history = redoHistory(history);
   assert(getActiveDocument(history).growth.length === 4, "redo reapplies gesture");
+});
+
+runTest("Export samples retain short holds and overshoot between exact keyframe times", () => {
+  const holdStart = 0.45;
+  const holdEnd = 0.451;
+  const peak = (holdEnd + 1) / 2;
+  const widthAt = (at: number) => {
+    if (at < holdStart) return 220 + 100 * at / holdStart;
+    if (at <= holdEnd) return 320;
+    return 320 + 80 * Math.sin(Math.PI * (at - holdEnd) / (1 - holdEnd));
+  };
+  const frames = sampleHoverExportFrames((at) => ({
+    width: widthAt(at),
+    height: 256,
+    opacity: 0.4,
+    offsetY: 12,
+    heightFraction: 0.5,
+    gap: 14,
+  }), [holdStart, holdEnd, peak]);
+
+  for (const [at, width] of [[holdStart, 320], [holdEnd, 320], [peak, 400]]) {
+    assertClose(frames.find((frame) => frame.at === at)?.width ?? NaN, width, 1e-9, `authored stop ${at}`);
+  }
+  for (let index = 1; index < frames.length; index++) {
+    const start = frames[index - 1];
+    const end = frames[index];
+    for (const p of [0.2, 0.4, 0.6, 0.8]) {
+      const at = start.at + (end.at - start.at) * p;
+      const width = start.width + (end.width - start.width) * p;
+      assertClose(width, widthAt(at), 0.25, `width between export stops at ${at}`);
+    }
+  }
 });
 
 console.log(`\nResults: ${passed} passed, ${failed} failed.`);

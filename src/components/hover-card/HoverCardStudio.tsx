@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DEFAULT_HOVER_CARD_DOCUMENT,
   HOVER_CARD_TRACK_META,
@@ -32,11 +32,7 @@ import {
   type HoverCardHistoryState,
   type HoverCardSelection,
 } from "./hoverCardHistory";
-import { exportHoverCard, type HoverCardExportFormat } from "./hoverExport";
-import {
-  HoverCardExportPanel,
-  copyTextToClipboard,
-} from "./HoverCardExportPanel";
+import type { HoverCardExportFormat } from "./hoverExport";
 import { HoverCardInspector } from "./HoverCardInspector";
 import { HoverCardStage } from "./HoverCardStage";
 import {
@@ -46,6 +42,10 @@ import {
 } from "./hoverCardStorage";
 import { HoverCardTimeline } from "./HoverCardTimeline";
 import type { HoverMotionController, HoverMotionCurve } from "./hoverMotion";
+
+const HoverCardExportPanel = lazy(() =>
+  import("./HoverCardExportPanel").then(({ HoverCardExportPanel }) => ({ default: HoverCardExportPanel })),
+);
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -85,11 +85,6 @@ export function HoverCardStudio() {
   useEffect(() => {
     saveHoverCardDocument(history.present);
   }, [history.present]);
-
-  const exportBundle = useMemo(
-    () => panelView === "export" ? exportHoverCard(doc, exportFormat) : null,
-    [doc, exportFormat, panelView],
-  );
 
   const handleScrub = useCallback((nextProgress: number) => {
     const clamped = Math.min(1, Math.max(0, nextProgress));
@@ -363,7 +358,11 @@ export function HoverCardStudio() {
   }, [effectiveSelection, handleDeleteKeyframe, handleRedo, handleUndo]);
 
   const handleQuickCopyMotion = useCallback(async () => {
-    const { motionFile } = exportBundle ?? exportHoverCard(doc, exportFormat);
+    const [{ exportHoverCard }, { copyTextToClipboard }] = await Promise.all([
+      import("./hoverExport"),
+      import("./HoverCardExportPanel"),
+    ]);
+    const { motionFile } = exportHoverCard(doc, exportFormat);
     const ok = await copyTextToClipboard(motionFile.content);
     if (ok) {
       setQuickCopied(true);
@@ -372,7 +371,7 @@ export function HoverCardStudio() {
     } else {
       setLiveStatus(`Could not copy ${motionFile.filename}`);
     }
-  }, [doc, exportBundle, exportFormat]);
+  }, [doc, exportFormat]);
 
   return (
     <main className="min-h-0 flex-1 p-3 sm:p-4 lg:overflow-hidden">
@@ -514,13 +513,15 @@ export function HoverCardStudio() {
                   onGestureCommit={handleGestureCommit}
                 />
               </>
-            ) : exportBundle && (
-              <HoverCardExportPanel
-                bundle={exportBundle}
-                format={exportFormat}
-                onFormatChange={setExportFormat}
-                onStatus={setLiveStatus}
-              />
+            ) : (
+              <Suspense fallback={<p role="status" className="p-4 text-xs">Loading export…</p>}>
+                <HoverCardExportPanel
+                  doc={doc}
+                  format={exportFormat}
+                  onFormatChange={setExportFormat}
+                  onStatus={setLiveStatus}
+                />
+              </Suspense>
             )}
           </section>
 

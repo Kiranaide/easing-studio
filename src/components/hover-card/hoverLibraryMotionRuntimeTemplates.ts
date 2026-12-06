@@ -26,8 +26,6 @@ export interface HoverMotionConfig {
   durationMs: number;
   /** Sorted normalized timeline frames; playback is exact at each frame and linear between frames. */
   frames: readonly HoverMotionFrame[];
-  /** Optional normalized playhead threshold in [0, 1] when description reveal starts. */
-  revealStart?: number;
 }
 
 export interface HoverMotionTargets {
@@ -134,19 +132,13 @@ function sanitizeFrames(frames: readonly HoverMotionFrame[]): HoverMotionFrame[]
 function sanitizeConfig(config: HoverMotionConfig): {
   durationMs: number;
   frames: HoverMotionFrame[];
-  revealStart?: number;
 } {
   const durationMs = Math.max(
     1,
     Math.round(Number.isFinite(config.durationMs) ? config.durationMs : DEFAULT_HOVER_MOTION_CONFIG.durationMs),
   );
   const frames = sanitizeFrames(config.frames);
-  const revealStart =
-    config.revealStart !== undefined && Number.isFinite(config.revealStart)
-      ? clamp01(config.revealStart, 0)
-      : undefined;
-
-  return { durationMs, frames, revealStart };
+  return { durationMs, frames };
 }
 
 export function sampleHoverFrames(frames: readonly HoverMotionFrame[], progress: number): HoverMotionFrame {
@@ -250,17 +242,15 @@ function measureDescriptionNaturalHeight(
 function createFrameApplier(
   targets: HoverMotionTargets,
   frames: readonly HoverMotionFrame[],
-  revealStart?: number,
 ): (progress: number) => void {
-  const { card, image, description, descriptionContent } = targets;
+  const { card, image, description } = targets;
+  const descriptionContent = targets.descriptionContent ??
+    description.querySelector<HTMLElement>(".hover-card__description-inner");
 
   card.style.overflow = "hidden";
   card.style.boxSizing = "border-box";
   image.style.display = "block";
   description.style.overflow = "hidden";
-
-  const revealThreshold =
-    revealStart !== undefined ? Math.min(0.999, revealStart + 0.005) : 0.01;
 
   return (progress: number) => {
     const p = clamp01(progress, 0);
@@ -282,10 +272,7 @@ function createFrameApplier(
     description.style.opacity = \`\${frame.opacity}\`;
     description.style.transform = \`translateY(\${frame.offsetY}px)\`;
 
-    const revealed =
-      frame.opacity > 0.01 &&
-      frame.heightFraction > 0.01 &&
-      (revealStart === undefined || p >= revealThreshold);
+    const revealed = frame.opacity > 0.02 && frame.heightFraction > 0.02;
     description.style.pointerEvents = revealed ? "auto" : "none";
   };
 }
@@ -387,7 +374,7 @@ export const HOVER_LIBRARY_ANIMEJS_FACTORY = `export function createHoverMotion(
   const durationMs = resolved.durationMs;
 
   const styleSnapshot = snapshotInlineStyles(targets);
-  const applyProgress = createFrameApplier(targets, resolved.frames, resolved.revealStart);
+  const applyProgress = createFrameApplier(targets, resolved.frames);
 
   let disposed = false;
   const state = { progress: initialProgress };
@@ -509,7 +496,7 @@ export const HOVER_LIBRARY_MOTION_FACTORY = `export function createHoverMotion(
   const durationSec = resolved.durationMs / 1000;
 
   const styleSnapshot = snapshotInlineStyles(targets);
-  const applyProgress = createFrameApplier(targets, resolved.frames, resolved.revealStart);
+  const applyProgress = createFrameApplier(targets, resolved.frames);
 
   let disposed = false;
   const progressValue = motionValue(initialProgress);

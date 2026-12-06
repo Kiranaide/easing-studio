@@ -1,14 +1,15 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import type { HoverCardDocument } from "./hoverCard";
 import {
+  exportHoverCard,
   HOVER_CARD_EXPORT_FORMATS,
-  type HoverCardExportBundle,
   type HoverCardExportFile,
   type HoverCardExportFormat,
   type HoverCardExportTargetId,
 } from "./hoverExport";
 
 export interface HoverCardExportPanelProps {
-  bundle: HoverCardExportBundle;
+  doc: HoverCardDocument;
   format: HoverCardExportFormat;
   onFormatChange: (format: HoverCardExportFormat) => void;
   onStatus: (message: string) => void;
@@ -58,7 +59,8 @@ export function triggerFileDownload(file: HoverCardExportFile): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function HoverCardExportPanel({ bundle, format, onFormatChange, onStatus }: HoverCardExportPanelProps) {
+export function HoverCardExportPanel({ doc, format, onFormatChange, onStatus }: HoverCardExportPanelProps) {
+  const bundle = useMemo(() => exportHoverCard(doc, format), [doc, format]);
   const [activeId, setActiveId] = useState<HoverCardExportTargetId>("motion");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
