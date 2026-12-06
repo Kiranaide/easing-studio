@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { CurveEditor } from "../CurveEditor";
 import { PRESETS, addPoint, flip, type Curve } from "../easing";
 import {
@@ -82,6 +82,7 @@ function NumericField({
   const id = useId();
   const [draft, setDraft] = useState(String(value));
   const [focused, setFocused] = useState(false);
+  const cancelEdit = useRef(false);
 
   useEffect(() => {
     if (!focused) {
@@ -114,22 +115,24 @@ function NumericField({
           step={step}
           disabled={disabled}
           value={draft}
-          onFocus={() => setFocused(true)}
+          onFocus={() => {
+            cancelEdit.current = false;
+            setFocused(true);
+          }}
           onChange={(event) => {
             const raw = event.target.value;
             setDraft(raw);
           }}
           onBlur={() => {
             setFocused(false);
-            commitDraft();
+            if (!cancelEdit.current) commitDraft();
           }}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
-              commitDraft();
-              (event.currentTarget as HTMLInputElement).blur();
+              event.currentTarget.blur();
             } else if (event.key === "Escape") {
-              setDraft(String(value));
-              (event.currentTarget as HTMLInputElement).blur();
+              cancelEdit.current = true;
+              event.currentTarget.blur();
             }
           }}
           className={suffix ? `${inputClass} pr-8` : inputClass}
@@ -240,6 +243,7 @@ export function HoverCardInspector({
     () => (selectedInterval ? hoverCurveToEditorCurve(selectedInterval.curve) : null),
     [selectedInterval],
   );
+  const curveEdited = useRef(false);
 
   const handlePresetChange = (value: string) => {
     if (!selectedInterval || !value) return;
@@ -299,27 +303,30 @@ export function HoverCardInspector({
 
             {selectedInterval.hasSlice ? (
               <p className="rounded-md bg-amber-500/10 px-2 py-1 text-[11px] text-amber-800 dark:text-amber-300">
-                Preserved split slice active for exact playback. Edit the curve or pick a preset to override.
+                Inserting a keyframe preserved this interval’s playback. Editing the graph sets a new curve.
               </p>
             ) : null}
 
             <div className="h-44 w-full overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
               <CurveEditor
                 curve={editorCurve}
-                onChange={(next) =>
+                onChange={(next) => {
+                  curveEdited.current = true;
                   onPreviewCurve(
                     selectedInterval.track,
                     selectedInterval.startKeyframeId,
                     editorCurveToHoverCurve(next),
-                  )
-                }
-                onCommit={(next) =>
+                  );
+                }}
+                onCommit={(next) => {
+                  if (!curveEdited.current) return;
+                  curveEdited.current = false;
                   onCommitCurve(
                     selectedInterval.track,
                     selectedInterval.startKeyframeId,
                     editorCurveToHoverCurve(next),
-                  )
-                }
+                  );
+                }}
               />
             </div>
 

@@ -85,3 +85,7 @@
   line-height: 1.45;
   color: rgba(244, 244, 245, 0.88);
 }
+
+.hover-card__description-inner {
+  display: block;
+}

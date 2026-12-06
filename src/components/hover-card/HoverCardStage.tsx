@@ -307,7 +307,7 @@ export function HoverCardStage({
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
             >
-              {doc.content.description}
+              <span className="hover-card__description-inner">{doc.content.description}</span>
             </p>
 
             {/* Scrub-lock direct stage resize handles */}

@@ -32,7 +32,7 @@ import {
   type HoverCardHistoryState,
   type HoverCardSelection,
 } from "./hoverCardHistory";
-import { exportHoverCard } from "./hoverExport";
+import { exportHoverCard, type HoverCardExportFormat } from "./hoverExport";
 import {
   HoverCardExportPanel,
   copyTextToClipboard,
@@ -58,6 +58,7 @@ export function HoverCardStudio() {
     createHoverCardHistory(loadHoverCardDocument()),
   );
   const [panelView, setPanelView] = useState<"stage" | "export">("stage");
+  const [exportFormat, setExportFormat] = useState<HoverCardExportFormat>("gsap");
   const [playhead, setPlayhead] = useState(0);
   const [hoverEnabled, setHoverEnabled] = useState(true);
   const [showFootprintGuide, setShowFootprintGuide] = useState(true);
@@ -85,7 +86,10 @@ export function HoverCardStudio() {
     saveHoverCardDocument(history.present);
   }, [history.present]);
 
-  const exportBundle = useMemo(() => exportHoverCard(doc), [doc]);
+  const exportBundle = useMemo(
+    () => panelView === "export" ? exportHoverCard(doc, exportFormat) : null,
+    [doc, exportFormat, panelView],
+  );
 
   const handleScrub = useCallback((nextProgress: number) => {
     const clamped = Math.min(1, Math.max(0, nextProgress));
@@ -359,15 +363,16 @@ export function HoverCardStudio() {
   }, [effectiveSelection, handleDeleteKeyframe, handleRedo, handleUndo]);
 
   const handleQuickCopyMotion = useCallback(async () => {
-    const ok = await copyTextToClipboard(exportBundle.motionFile.content);
+    const { motionFile } = exportBundle ?? exportHoverCard(doc, exportFormat);
+    const ok = await copyTextToClipboard(motionFile.content);
     if (ok) {
       setQuickCopied(true);
-      setLiveStatus("Copied hoverCardMotion.ts");
+      setLiveStatus(`Copied ${motionFile.filename}`);
       window.setTimeout(() => setQuickCopied(false), 1600);
     } else {
-      setLiveStatus("Could not copy hoverCardMotion.ts");
+      setLiveStatus(`Could not copy ${motionFile.filename}`);
     }
-  }, [exportBundle.motionFile.content]);
+  }, [doc, exportBundle, exportFormat]);
 
   return (
     <main className="min-h-0 flex-1 p-3 sm:p-4 lg:overflow-hidden">
@@ -468,7 +473,7 @@ export function HoverCardStudio() {
                   onClick={handleQuickCopyMotion}
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-pink-600 px-3 py-1.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-pink-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500 dark:bg-pink-500 dark:text-zinc-950 dark:hover:bg-pink-400"
                 >
-                  {quickCopied ? "Copied motion TS" : "Copy motion TS"}
+                  {quickCopied ? "Copied motion" : "Copy motion"}
                 </button>
               </div>
             </header>
@@ -509,8 +514,13 @@ export function HoverCardStudio() {
                   onGestureCommit={handleGestureCommit}
                 />
               </>
-            ) : (
-              <HoverCardExportPanel bundle={exportBundle} onStatus={setLiveStatus} />
+            ) : exportBundle && (
+              <HoverCardExportPanel
+                bundle={exportBundle}
+                format={exportFormat}
+                onFormatChange={setExportFormat}
+                onStatus={setLiveStatus}
+              />
             )}
           </section>
 

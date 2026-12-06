@@ -1,5 +1,6 @@
 import {
   useRef,
+  useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -9,7 +10,6 @@ import {
   HOVER_CARD_TRACK_META,
   HOVER_MOTION_REVEAL_TRACK_IDS,
   formatCurveSummary,
-  globalTimeToRevealRelative,
   revealRelativeToGlobalTime,
   type HoverCardDocument,
   type HoverCardRevealTrackId,
@@ -138,6 +138,7 @@ export function HoverCardTimeline({
     gap: null,
   });
   const dragRef = useRef<DragState | null>(null);
+  const [revealTracksExpanded, setRevealTracksExpanded] = useState(true);
 
   const currentMs = Math.round(playhead * doc.durationMs);
   const playheadPct = Math.round(playhead * 100);
@@ -598,148 +599,156 @@ export function HoverCardTimeline({
           </div>
         </div>
 
-        {/* 4 Reveal Sub-Tracks */}
-        {HOVER_MOTION_REVEAL_TRACK_IDS.map((trackId) => {
-          const track = doc.reveal.tracks[trackId];
-          const meta = HOVER_CARD_TRACK_META[trackId];
-          const palette = REVEAL_TRACK_COLORS[trackId];
-          const isTrackSelected = selectedTrack === trackId;
+        <button
+          type="button"
+          aria-expanded={revealTracksExpanded}
+          aria-controls="hover-card-description-tracks"
+          onClick={() => setRevealTracksExpanded((expanded) => !expanded)}
+          className="rounded px-1.5 py-0.5 text-xs font-medium text-zinc-700 focus-visible:outline-2 focus-visible:outline-pink-500 dark:text-zinc-300"
+        >
+          <span aria-hidden="true" className="mr-1">{revealTracksExpanded ? "▾" : "▸"}</span>
+          Description reveal
+        </button>
+        <div id="hover-card-description-tracks" hidden={!revealTracksExpanded} className="space-y-1.5">
+          {HOVER_MOTION_REVEAL_TRACK_IDS.map((trackId) => {
+            const track = doc.reveal.tracks[trackId];
+            const meta = HOVER_CARD_TRACK_META[trackId];
+            const palette = REVEAL_TRACK_COLORS[trackId];
+            const isTrackSelected = selectedTrack === trackId;
 
-          return (
-            <div key={trackId} className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => onSelectTrack(trackId)}
-                aria-pressed={isTrackSelected}
-                className={`w-24 shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-pink-500 ${
-                  isTrackSelected
-                    ? "bg-pink-500/10 text-pink-700 dark:bg-pink-500/15 dark:text-pink-300"
-                    : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800/70"
-                }`}
-              >
-                <div className="flex items-center justify-between text-[11px] font-medium">
-                  <span>{meta.shortLabel}</span>
-                  <span className="font-mono text-[10px] opacity-70">{track.length}</span>
-                </div>
-              </button>
+            return (
+              <div key={trackId} className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => onSelectTrack(trackId)}
+                  aria-pressed={isTrackSelected}
+                  className={`w-24 shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-pink-500 ${
+                    isTrackSelected
+                      ? "bg-pink-500/10 text-pink-700 dark:bg-pink-500/15 dark:text-pink-300"
+                      : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800/70"
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[11px] font-medium">
+                    <span>{meta.shortLabel}</span>
+                    <span className="font-mono text-[10px] opacity-70">{track.length}</span>
+                  </div>
+                </button>
 
-              <div
-                ref={(el) => {
-                  revealTrackRefs.current[trackId] = el;
-                }}
-                data-timeline-track={trackId}
-                onDoubleClick={(e) => handleTrackDoubleClick(e, trackId)}
-                className={`relative h-6 flex-1 rounded-md border bg-zinc-100/60 dark:bg-zinc-950/90 ${
-                  isTrackSelected
-                    ? "border-pink-400/60 dark:border-pink-500/50"
-                    : "border-zinc-200/80 dark:border-zinc-800/80"
-                }`}
-                title={`Double-click to insert ${meta.label} keyframe at clicked time`}
-              >
-                {/* Active reveal window backdrop */}
                 <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-0 bottom-0 border-x border-zinc-300/70 bg-white/70 dark:border-zinc-700/70 dark:bg-zinc-900/60"
-                  style={{
-                    left: `${doc.reveal.start * 100}%`,
-                    width: `${Math.max(0, doc.reveal.end - doc.reveal.start) * 100}%`,
+                  ref={(el) => {
+                    revealTrackRefs.current[trackId] = el;
                   }}
-                />
+                  data-timeline-track={trackId}
+                  onDoubleClick={(e) => handleTrackDoubleClick(e, trackId)}
+                  className={`relative h-6 flex-1 rounded-md border bg-zinc-100/60 dark:bg-zinc-950/90 ${
+                    isTrackSelected
+                      ? "border-pink-400/60 dark:border-pink-500/50"
+                      : "border-zinc-200/80 dark:border-zinc-800/80"
+                  }`}
+                  title={`Double-click to insert ${meta.label} keyframe at clicked time`}
+                >
+                  {/* Active reveal window backdrop */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-0 bottom-0 border-x border-zinc-300/70 bg-white/70 dark:border-zinc-700/70 dark:bg-zinc-900/60"
+                    style={{
+                      left: `${doc.reveal.start * 100}%`,
+                      width: `${Math.max(0, doc.reveal.end - doc.reveal.start) * 100}%`,
+                    }}
+                  />
 
-                {/* Interval bars */}
-                {track.slice(0, -1).map((kf, idx) => {
-                  const next = track[idx + 1];
-                  const gStart = revealRelativeToGlobalTime(doc.reveal, kf.at);
-                  const gEnd = revealRelativeToGlobalTime(doc.reveal, next.at);
-                  const isSelected =
-                    selection?.kind === "interval" &&
-                    selection.track === trackId &&
-                    selection.startKeyframeId === kf.id;
+                  {/* Interval bars */}
+                  {track.slice(0, -1).map((kf, idx) => {
+                    const next = track[idx + 1];
+                    const gStart = revealRelativeToGlobalTime(doc.reveal, kf.at);
+                    const gEnd = revealRelativeToGlobalTime(doc.reveal, next.at);
+                    const isSelected =
+                      selection?.kind === "interval" &&
+                      selection.track === trackId &&
+                      selection.startKeyframeId === kf.id;
 
-                  return (
-                    <button
-                      key={`seg-${kf.id}`}
-                      type="button"
-                      aria-label={`Edit ${meta.label} interval curve`}
-                      data-timeline-interval={`${trackId}:${kf.id}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectTrack(trackId);
-                        onSelect({ kind: "interval", track: trackId, startKeyframeId: kf.id });
-                      }}
-                      style={{
-                        left: `${gStart * 100}%`,
-                        width: `${Math.max(0, gEnd - gStart) * 100}%`,
-                      }}
-                      className={`absolute top-1 bottom-1 z-10 cursor-pointer rounded-sm transition-colors focus-visible:outline-2 focus-visible:outline-pink-500 ${
-                        isSelected ? palette.selectedBar : palette.bar
-                      }`}
-                      title={`${meta.label} curve: ${formatCurveSummary(kf.curve)}`}
-                    />
-                  );
-                })}
+                    return (
+                      <button
+                        key={`seg-${kf.id}`}
+                        type="button"
+                        aria-label={`Edit ${meta.label} interval curve`}
+                        data-timeline-interval={`${trackId}:${kf.id}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectTrack(trackId);
+                          onSelect({ kind: "interval", track: trackId, startKeyframeId: kf.id });
+                        }}
+                        style={{
+                          left: `${gStart * 100}%`,
+                          width: `${Math.max(0, gEnd - gStart) * 100}%`,
+                        }}
+                        className={`absolute top-1 bottom-1 z-10 cursor-pointer rounded-sm transition-colors focus-visible:outline-2 focus-visible:outline-pink-500 ${
+                          isSelected ? palette.selectedBar : palette.bar
+                        }`}
+                        title={`${meta.label} curve: ${formatCurveSummary(kf.curve)}`}
+                      />
+                    );
+                  })}
 
-                {/* Playhead needle */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-0 bottom-0 z-15 w-0.5 -translate-x-1/2 bg-zinc-900/80 dark:bg-white/80"
-                  style={{ left: `${playhead * 100}%` }}
-                />
+                  {/* Playhead needle */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-0 bottom-0 z-15 w-0.5 -translate-x-1/2 bg-zinc-900/80 dark:bg-white/80"
+                    style={{ left: `${playhead * 100}%` }}
+                  />
 
-                {/* Keyframe markers */}
-                {track.map((kf, idx) => {
-                  const isEndpoint = idx === 0 || idx === track.length - 1;
-                  const globalPos = revealRelativeToGlobalTime(doc.reveal, kf.at);
-                  const isSelected =
-                    selection?.kind === "keyframe" &&
-                    selection.track === trackId &&
-                    selection.keyframeId === kf.id;
-                  const valLabel =
-                    trackId === "revealHeight"
-                      ? `${Math.round(kf.value * 100)}%`
-                      : trackId === "opacity"
-                        ? kf.value.toFixed(2)
-                        : `${kf.value}${meta.unit}`;
+                  {/* Keyframe markers */}
+                  {track.map((kf, idx) => {
+                    const isEndpoint = idx === 0 || idx === track.length - 1;
+                    const globalPos = revealRelativeToGlobalTime(doc.reveal, kf.at);
+                    const isSelected =
+                      selection?.kind === "keyframe" &&
+                      selection.track === trackId &&
+                      selection.keyframeId === kf.id;
+                    const valLabel =
+                      trackId === "revealHeight"
+                        ? `${Math.round(kf.value * 100)}%`
+                        : trackId === "opacity"
+                          ? kf.value.toFixed(2)
+                          : `${kf.value}${meta.unit}`;
 
-                  return (
-                    <button
-                      key={kf.id}
-                      type="button"
-                      aria-label={`${meta.label} keyframe at ${Math.round(globalPos * 100)}% (${valLabel})`}
-                      data-timeline-keyframe={`${trackId}:${kf.id}`}
-                      onPointerDown={(e) =>
-                        beginKeyframeDrag(e, trackId, kf.id, kf.at, !isEndpoint)
-                      }
-                      onPointerMove={handlePointerMove}
-                      onPointerUp={endDrag}
-                      onPointerCancel={endDrag}
-                      style={{ left: `${globalPos * 100}%` }}
-                      className={`absolute top-1/2 z-20 flex h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-sm border bg-white shadow-xs transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500 dark:bg-zinc-900 ${
-                        isEndpoint ? "cursor-pointer" : "cursor-ew-resize"
-                      } ${
-                        isSelected
-                          ? `scale-120 ${palette.marker} ring-2 ring-pink-500/40`
-                          : `${palette.marker} hover:scale-110`
-                      }`}
-                      title={`${meta.label}: ${valLabel} at ${Math.round(globalPos * 100)}% (rel ${Math.round(kf.at * 100)}%)`}
-                    >
-                      <span className={`h-1.5 w-1.5 rotate-45 ${palette.dot}`} />
-                    </button>
-                  );
-                })}
+                    return (
+                      <button
+                        key={kf.id}
+                        type="button"
+                        aria-label={`${meta.label} keyframe at ${Math.round(globalPos * 100)}% (${valLabel})`}
+                        data-timeline-keyframe={`${trackId}:${kf.id}`}
+                        onPointerDown={(e) =>
+                          beginKeyframeDrag(e, trackId, kf.id, kf.at, !isEndpoint)
+                        }
+                        onPointerMove={handlePointerMove}
+                        onPointerUp={endDrag}
+                        onPointerCancel={endDrag}
+                        style={{ left: `${globalPos * 100}%` }}
+                        className={`absolute top-1/2 z-20 flex h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-sm border bg-white shadow-xs transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pink-500 dark:bg-zinc-900 ${
+                          isEndpoint ? "cursor-pointer" : "cursor-ew-resize"
+                        } ${
+                          isSelected
+                            ? `scale-120 ${palette.marker} ring-2 ring-pink-500/40`
+                            : `${palette.marker} hover:scale-110`
+                        }`}
+                        title={`${meta.label}: ${valLabel} at ${Math.round(globalPos * 100)}% (rel ${Math.round(kf.at * 100)}%)`}
+                      >
+                        <span className={`h-1.5 w-1.5 rotate-45 ${palette.dot}`} />
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
 
       {/* Subtle hint footer */}
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-400 dark:text-zinc-500">
         <span>
           Click marker to edit values · Click bar to edit curve · Double-click track to insert keyframe
-        </span>
-        <span className="font-mono">
-          Rel reveal: {Math.round(globalTimeToRevealRelative(doc.reveal, playhead) * 100)}%
         </span>
       </div>
     </section>

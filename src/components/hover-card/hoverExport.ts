@@ -1,3 +1,4 @@
+import gsap from "gsap";
 import {
   normalizeHoverCardDocument,
   toHoverMotionConfig,
@@ -6,8 +7,18 @@ import {
 import type { HoverMotionConfig } from "./hoverMotion";
 import hoverMotionRaw from "./hoverMotion?raw";
 import hoverMotionSamplerRaw from "./hoverMotionSampler?raw";
+import { generateHoverCssMotionBundle } from "./hoverCssMotionExport";
+import { sampleHoverMotion, type HoverMotionCurve } from "./hoverMotionSampler";
+import { sampleHoverExportFrames } from "./sampleHoverExportFrames";
 
-export type HoverCardExportTargetId = "component" | "styles" | "motion";
+export type HoverCardExportTargetId = "component" | "styles" | "motion" | "controller";
+export type HoverCardExportFormat = "gsap" | "css" | "tailwind";
+
+export const HOVER_CARD_EXPORT_FORMATS: { id: HoverCardExportFormat; label: string }[] = [
+  { id: "gsap", label: "GSAP" },
+  { id: "css", label: "CSS keyframes" },
+  { id: "tailwind", label: "Tailwind v4" },
+];
 
 export type HoverCardExportLanguage = "tsx" | "css" | "ts";
 
@@ -24,8 +35,7 @@ export interface HoverCardExportFile extends HoverCardExportTargetMeta {
 }
 
 export interface HoverCardExportBundle {
-  files: [HoverCardExportFile, HoverCardExportFile, HoverCardExportFile];
-  filesById: Record<HoverCardExportTargetId, HoverCardExportFile>;
+  files: HoverCardExportFile[];
   motionFile: HoverCardExportFile;
 }
 
@@ -120,7 +130,16 @@ export function assembleHoverCardMotionSource(
   );
 }
 
-export function generateHoverCardComponentSource(doc: HoverCardDocument): string {
+interface ComponentMotion {
+  module: string;
+  create: string;
+  stylesheet?: string;
+}
+
+export function generateHoverCardComponentSource(
+  doc: HoverCardDocument,
+  motion?: ComponentMotion,
+): string {
   const normalized = normalizeHoverCardDocument(doc);
   const imageSrcLiteral = toTsStringLiteral(normalized.content.imageSrc);
   const imageAltLiteral = toTsStringLiteral(normalized.content.imageAlt);
@@ -129,17 +148,20 @@ export function generateHoverCardComponentSource(doc: HoverCardDocument): string
   return [
     'import { useEffect, useRef } from "react";',
     'import "./HoverCard.css";',
-    "import {",
-    "  createHoverMotion,",
-    "  DEFAULT_HOVER_MOTION_CONFIG,",
-    "  type HoverMotionConfig,",
-    '} from "./hoverCardMotion";',
+    ...(motion
+      ? [
+          ...(motion.stylesheet ? [`import "./${motion.stylesheet}";`] : []),
+          `import { ${motion.create} } from "./${motion.module}";`,
+        ]
+      : [
+          'import { createHoverMotion, DEFAULT_HOVER_MOTION_CONFIG, type HoverMotionConfig } from "./hoverCardMotion";',
+        ]),
     "",
     "export interface HoverCardProps {",
     "  imageSrc?: string;",
     "  imageAlt?: string;",
     "  description?: string;",
-    "  motionConfig?: HoverMotionConfig;",
+    ...(!motion ? ["  motionConfig?: HoverMotionConfig;"] : []),
     "  className?: string;",
     "}",
     "",
@@ -151,7 +173,7 @@ export function generateHoverCardComponentSource(doc: HoverCardDocument): string
     "  imageSrc = DEFAULT_IMAGE_SRC,",
     "  imageAlt = DEFAULT_IMAGE_ALT,",
     "  description = DEFAULT_DESCRIPTION,",
-    "  motionConfig = DEFAULT_HOVER_MOTION_CONFIG,",
+    ...(!motion ? ["  motionConfig = DEFAULT_HOVER_MOTION_CONFIG,"] : []),
     "  className,",
     "}: HoverCardProps) {",
     "  const cardRef = useRef<HTMLElement | null>(null);",
@@ -164,16 +186,14 @@ export function generateHoverCardComponentSource(doc: HoverCardDocument): string
     "    const desc = descriptionRef.current;",
     "    if (!card || !image || !desc) return;",
     "",
-    "    const controller = createHoverMotion(",
-    "      { card, image, description: desc },",
-    "      motionConfig,",
-    "      { attachHover: true },",
-    "    );",
+    motion
+      ? `    const controller = ${motion.create}({ card, image, description: desc });`
+      : "    const controller = createHoverMotion({ card, image, description: desc }, motionConfig);",
     "",
     "    return () => {",
     "      controller.dispose();",
     "    };",
-    "  }, [motionConfig]);",
+    motion ? "  }, [description]);" : "  }, [description, motionConfig]);",
     "",
     '  const anchorClassName = className ? `hover-card-anchor ${className}` : "hover-card-anchor";',
     "",
@@ -187,7 +207,7 @@ export function generateHoverCardComponentSource(doc: HoverCardDocument): string
     "          alt={imageAlt}",
     "        />",
     '        <p ref={descriptionRef} className="hover-card__description">',
-    "          {description}",
+    '          <span className="hover-card__description-inner">{description}</span>',
     "        </p>",
     "      </article>",
     "    </div>",
@@ -274,6 +294,8 @@ export function generateHoverCardCssSource(doc: HoverCardDocument): string {
     "  color: rgba(244, 244, 245, 0.88);",
     "}",
     "",
+    ".hover-card__description-inner { display: block; }",
+    "",
   ].join("\n");
 }
 
@@ -282,32 +304,91 @@ export function generateHoverCardMotionSource(doc: HoverCardDocument): string {
   return assembleHoverCardMotionSource(config, hoverMotionRaw, hoverMotionSamplerRaw);
 }
 
-export function exportHoverCard(doc: HoverCardDocument): HoverCardExportBundle {
+function sampleHoverCardExport(config: HoverMotionConfig) {
+  const times: number[] = [];
+  type TimingKey = { at: number; curve?: HoverMotionCurve; slice?: { curve: HoverMotionCurve; u0: number; u1: number } };
+  const addTrackTimes = (track: readonly TimingKey[], start: number, end: number) => {
+    for (const [index, key] of track.entries()) {
+      const at = start + key.at * (end - start);
+      times.push(at);
+      const next = track[index + 1];
+      const curve = key.slice?.curve ?? key.curve;
+      if (!next || curve?.kind !== "bezier") continue;
+      const from = key.slice?.u0 ?? 0;
+      const to = key.slice?.u1 ?? 1;
+      const span = (next.at - key.at) * (end - start);
+      for (const point of curve.points) {
+        if (point.x > from && point.x < to) {
+          times.push(at + (point.x - from) / (to - from) * span);
+        }
+      }
+    }
+  };
+  addTrackTimes(config.growth, 0, 1);
+  for (const track of Object.values(config.reveal.tracks)) {
+    addTrackTimes(track, config.reveal.start, config.reveal.end);
+  }
+  const eases = new Map<string, (progress: number) => number>();
+  const fallback = (ease: string, progress: number) => {
+    const fn = eases.get(ease) ?? gsap.parseEase(ease);
+    if (typeof fn !== "function") return progress;
+    eases.set(ease, fn);
+    return fn(progress);
+  };
+  return {
+    durationMs: config.durationMs,
+    frames: sampleHoverExportFrames((at) => {
+      const { width, height, opacity, offsetY, revealHeight, gap } = sampleHoverMotion(config, at, fallback);
+      return { width, height, opacity, offsetY, heightFraction: revealHeight, gap };
+    }, times),
+  };
+}
+
+export function exportHoverCard(
+  doc: HoverCardDocument,
+  format: HoverCardExportFormat = "gsap",
+): HoverCardExportBundle {
   const normalized = normalizeHoverCardDocument(doc);
   const [componentMeta, stylesMeta, motionMeta] = HOVER_CARD_EXPORT_TARGETS;
 
+  const cssMotion = format === "gsap"
+    ? undefined
+    : generateHoverCssMotionBundle(sampleHoverCardExport(toHoverMotionConfig(normalized)), format);
   const componentFile: HoverCardExportFile = {
     ...componentMeta,
-    content: generateHoverCardComponentSource(normalized),
+    description: "React component with hover and keyboard-focus playback.",
+    content: generateHoverCardComponentSource(normalized, cssMotion && {
+      module: cssMotion.controllerFilename.replace(/\.ts$/, ""),
+      create: "createHoverCssMotion",
+      stylesheet: cssMotion.stylesheetFilename,
+    }),
   };
-
   const stylesFile: HoverCardExportFile = {
     ...stylesMeta,
     content: generateHoverCardCssSource(normalized),
   };
 
+  if (!cssMotion) {
+    const motionFile = { ...motionMeta, content: generateHoverCardMotionSource(normalized) };
+    return { files: [componentFile, stylesFile, motionFile], motionFile };
+  }
   const motionFile: HoverCardExportFile = {
-    ...motionMeta,
-    content: generateHoverCardMotionSource(normalized),
+    id: "motion",
+    label: cssMotion.stylesheetFilename,
+    filename: cssMotion.stylesheetFilename,
+    language: "css",
+    description: format === "tailwind"
+      ? "Tailwind v4 animation tokens and keyframes. Compile this stylesheet with Tailwind v4."
+      : "CSS keyframes for card growth and description reveal.",
+    content: cssMotion.stylesheetSource,
   };
-
-  return {
-    files: [componentFile, stylesFile, motionFile],
-    filesById: {
-      component: componentFile,
-      styles: stylesFile,
-      motion: motionFile,
-    },
-    motionFile,
+  const controller: HoverCardExportFile = {
+    id: "controller",
+    label: cssMotion.controllerFilename,
+    filename: cssMotion.controllerFilename,
+    language: "ts",
+    description: "Web Animations controller for hover, keyboard focus, and interrupted reversal.",
+    content: cssMotion.controllerSource,
   };
+  return { files: [componentFile, stylesFile, motionFile, controller], motionFile };
 }

@@ -163,14 +163,37 @@ export function createHoverMotion(
   let disposed = false;
   let timeline!: gsap.core.Timeline;
   const proxy = { progress: initialProgress };
+  const descriptionContent = description.querySelector<HTMLElement>(".hover-card__description-inner");
+  const originalCardWidth = card.style.width;
+  const originalCardHeight = card.style.height;
+  const originalDescriptionStyles = {
+    height: description.style.height,
+    marginTop: description.style.marginTop,
+    opacity: description.style.opacity,
+    transform: description.style.transform,
+    pointerEvents: description.style.pointerEvents,
+  };
+  let measuredWidth = -1;
+  let naturalHeight = 0;
+
+  const measureDescription = () => {
+    if (descriptionContent) return descriptionContent.scrollHeight;
+    const width = description.clientWidth;
+    if (width !== measuredWidth) {
+      // Older exports place the text directly in the animated paragraph.
+      description.style.height = "0px";
+      naturalHeight = description.scrollHeight;
+      measuredWidth = width;
+    }
+    return naturalHeight;
+  };
 
   const applySample = (progress: number) => {
     const sample = sampleHoverMotion(resolved, progress, gsapFallbackEval);
     card.style.width = `${+sample.width.toFixed(2)}px`;
     card.style.height = `${+sample.height.toFixed(2)}px`;
 
-    const naturalHeight = description.scrollHeight;
-    const revealedHeight = sample.revealHeight <= 0.0005 ? 0 : naturalHeight * sample.revealHeight;
+    const revealedHeight = sample.revealHeight * measureDescription();
 
     description.style.height = `${+revealedHeight.toFixed(2)}px`;
     description.style.marginTop = `${+sample.gap.toFixed(2)}px`;
@@ -313,13 +336,9 @@ export function createHoverMotion(
     disposed = true;
     detachHover();
     ctx.revert();
-    card.style.width = "";
-    card.style.height = "";
-    description.style.height = "";
-    description.style.marginTop = "";
-    description.style.opacity = "";
-    description.style.transform = "";
-    description.style.pointerEvents = "";
+    card.style.width = originalCardWidth;
+    card.style.height = originalCardHeight;
+    Object.assign(description.style, originalDescriptionStyles);
   };
 
   return {

@@ -1,12 +1,16 @@
 import { useState } from "react";
 import {
+  HOVER_CARD_EXPORT_FORMATS,
   type HoverCardExportBundle,
   type HoverCardExportFile,
+  type HoverCardExportFormat,
   type HoverCardExportTargetId,
 } from "./hoverExport";
 
 export interface HoverCardExportPanelProps {
   bundle: HoverCardExportBundle;
+  format: HoverCardExportFormat;
+  onFormatChange: (format: HoverCardExportFormat) => void;
   onStatus: (message: string) => void;
 }
 
@@ -54,11 +58,11 @@ export function triggerFileDownload(file: HoverCardExportFile): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function HoverCardExportPanel({ bundle, onStatus }: HoverCardExportPanelProps) {
+export function HoverCardExportPanel({ bundle, format, onFormatChange, onStatus }: HoverCardExportPanelProps) {
   const [activeId, setActiveId] = useState<HoverCardExportTargetId>("motion");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const activeFile = bundle.filesById[activeId];
+  const activeFile = bundle.files.find((file) => file.id === activeId) ?? bundle.motionFile;
 
   const handleCopyFile = async (file: HoverCardExportFile, tag: string = file.id) => {
     const ok = await copyTextToClipboard(file.content);
@@ -75,17 +79,35 @@ export function HoverCardExportPanel({ bundle, onStatus }: HoverCardExportPanelP
     bundle.files.forEach((file, index) => {
       window.setTimeout(() => triggerFileDownload(file), index * 120);
     });
-    onStatus("Downloaded HoverCard.tsx, HoverCard.css, and hoverCardMotion.ts");
+    onStatus("Downloaded all export files");
   };
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-zinc-50/70 dark:bg-zinc-950/60">
       {/* Quick export actions */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 bg-white px-4 py-3 dark:border-zinc-800/80 dark:bg-zinc-900">
+        <label className="flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+          Export format
+          <select
+            className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 dark:border-zinc-700 dark:bg-zinc-900"
+            value={format}
+            onChange={(event) => {
+              const next = HOVER_CARD_EXPORT_FORMATS.find(({ id }) => id === event.target.value);
+              if (!next) return;
+              setActiveId("motion");
+              setCopiedId(null);
+              onFormatChange(next.id);
+            }}
+          >
+            {HOVER_CARD_EXPORT_FORMATS.map(({ id, label }) => (
+              <option key={id} value={id}>{label}</option>
+            ))}
+          </select>
+        </label>
         <p className="text-xs text-zinc-600 dark:text-zinc-400">
-          React TSX + plain CSS + standalone GSAP TS. For timing-only changes, replace only{" "}
+          To update motion timing, replace{" "}
           <code className="rounded bg-zinc-100 px-1 py-0.5 font-mono text-[11px] text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100">
-            hoverCardMotion.ts
+            {bundle.motionFile.filename}
           </code>
           .
         </p>
@@ -96,7 +118,7 @@ export function HoverCardExportPanel({ bundle, onStatus }: HoverCardExportPanelP
             onClick={() => handleCopyFile(bundle.motionFile, "motion-only")}
             className={primaryBtn}
           >
-            {copiedId === "motion-only" ? "Copied motion TS" : "Copy motion file"}
+            {copiedId === "motion-only" ? "Copied motion file" : "Copy motion file"}
           </button>
           <button
             type="button"
